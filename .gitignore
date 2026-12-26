@@ -1,0 +1,9 @@
+# Everything personal lives in data/ (folder or symlink). Never commit it here.
+/data
+/exports
+__pycache__/
+*.pyc
+.DS_Store
+.venv/
+CLAUDE.local.md
+.claude/settings.local.json
