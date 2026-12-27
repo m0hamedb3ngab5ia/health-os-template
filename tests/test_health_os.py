@@ -243,7 +243,7 @@ class Tracking(Cli):
     def test_a_damaged_saved_line_never_supplies_the_numbers(self):
         self.on("food")
         good = f"{self.HEAD}\nEgg,,70,6,0,5,,,,\n"
-        for broken in ("Egg, white,1 cup,17,4,0,0,,,,", "Egg, white,,200,4,45,0,,,,", "Egg, white,1 cup,200,4,45,0,1,0,0,0", 'Egg,"large,70,6,0,5\nToast,,90,3,15,1'):
+        for broken in ("Egg,,1,200,50,100,60,,,,", "Egg, white,1 cup,17,4,0,0,,,,", "Egg, white,,200,4,45,0,,,,", "Egg, white,1 cup,200,4,45,0,1,0,0,0", 'Egg,"large,70,6,0,5\nToast,,90,3,15,1'):
             (self.data / "foods.csv").write_text(f"{good}{broken}\n")
             self.assertIn("skipped", self.run_cli("macros", "food", "egg"))
             last = self.rows("log.csv")[-1]

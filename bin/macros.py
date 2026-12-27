@@ -125,7 +125,7 @@ def saved_foods():
             return False
     out, bad = {}, []
     for r in rows(FOODS):
-        extra = any(r.pop(None, None) or [])  # filled cells past the last column
+        extra = r.pop(None, None) is not None  # more cells than the header, as in 1,200 without quotes
         r = {(k or "").strip().lower(): v for k, v in r.items()}
         name = (r.get("name") or "").strip()
         if name and (extra or not fits(r)):
