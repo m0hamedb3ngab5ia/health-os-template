@@ -2,6 +2,7 @@
 """Setup and settings for Health OS. Everything is opt-in: a module you never turned on stores nothing.
 
   health.py init                       create data/config.json with every module unanswered
+  health.py setup                      ask the setup questions right here, no AI needed; stop and resume any time
   health.py status                     what is on, off, and not asked yet
   health.py on <module>...             opt in          (modules: health.py status)
   health.py off <module>...            opt out; forgets answers only it used, keeps its files and lists them
@@ -12,7 +13,7 @@
                                        (under 1200 kcal needs --clinician: only for a plan your clinician set)
   health.py doctor                     checks; exit 1 on any FAIL
 """
-import csv, json, os, shutil, subprocess, sys
+import csv, json, os, re, shutil, subprocess, sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -43,6 +44,17 @@ def number(lo, hi):
     return check
 
 
+def height(v):
+    """170, or feet and inches: 5'7, 5 ft 7, 67 in. Kept in cm."""
+    if m := re.fullmatch(r"(\d)\s*(?:'|ft|feet|foot)\s*(\d{1,2})?\s*(?:\"|''|in|inches)?", v.strip().lower()):
+        if int(m[2] or 0) > 11:
+            raise ValueError("inches go from 0 to 11")
+        v = (int(m[1]) * 12 + int(m[2] or 0)) * 2.54
+    elif m := re.fullmatch(r"(\d{2})\s*(?:\"|in|inches)", v.strip().lower()):
+        v = int(m[1]) * 2.54
+    return number(100, 250)(round(float(v), 1))
+
+
 def choice(*opts):
     def check(v):
         if v.lower() not in opts:
@@ -60,7 +72,7 @@ KEYS = {
     "goal": (choice("lose", "maintain", "gain"), ("food",), "direction for the calorie estimate"),
     "rate_pct": (number(0.1, 1), ("food",), "if losing: percent of body weight per week (default 0.5, max 1)"),
     "age": (number(1, 120), ("food",), "calorie formula"),
-    "height_cm": (number(100, 250), ("food",), "calorie formula"),
+    "height_cm": (height, ("food",), "calorie formula"),
     "start_weight": (number(25, 500), ("food",), "calorie formula, in your units; the latest weigh-in replaces it"),
     "formula_sex": (choice("male", "female", "average"), ("food",), "the calorie formula has two versions; 'average' uses the middle"),
     "activity": (choice("sedentary", "light", "moderate", "high"), ("food",), "calorie formula: how much you move in a normal week"),
@@ -122,12 +134,16 @@ def asked_keys(c):
     return out
 
 
+def unfinished(c):
+    """What was never asked: (modules, questions)."""
+    return [m for m, v in c["modules"].items() if v is None], [k for k in asked_keys(c) if k not in c["answers"]]
+
+
 def status():
     c = load()
     for m, (what, _) in MODULES.items():
         print(f"{ {True: 'on ', False: 'off', None: ' ? '}[c['modules'][m]] }  {m:<12} {what}")
-    todo = [m for m, v in c["modules"].items() if v is None]
-    keys = [k for k in asked_keys(c) if k not in c["answers"]]
+    todo, keys = unfinished(c)
     if todo:
         print("not asked yet (modules):", ", ".join(todo))
     if keys:
@@ -197,6 +213,84 @@ def set_key(key, value):
     if key == "safety_screen" and value != "no" and TARGETS.exists():
         TARGETS.unlink()
         print("calorie and macro targets removed; numbers from a clinician can be entered with: health.py target kcal <n> protein <n>")
+
+
+QUESTIONS = {
+    "units": "Kilograms or pounds? (metric / imperial)",
+    "goal_note": "What do you want out of this, in your own words?",
+    "safety_screen": "Is any of these true for you: under 18, pregnant or breastfeeding, a current or past eating disorder, or a condition where\n"
+                     "a clinician sets your diet? You won't be asked which. (yes / no)",
+    "goal": "Do you want to lose, maintain or gain weight?",
+    "rate_pct": "How fast, in percent of body weight a week? 0.5 is a good start, 1 is the most.",
+    "age": "How old are you?",
+    "height_cm": "How tall are you? (170, or 5'7)",
+    "start_weight": "What do you weigh, in your units?",
+    "formula_sex": "The calorie formula has two versions. Which one? (male / female / average)",
+    "activity": "How active is a normal week? (sedentary: desk job / light: exercise 1-3 days / moderate: 3-5 days / high: hard, 6-7 days)",
+    "labs_every_days": "How often does your clinician want blood work, in days?",
+}
+
+
+NEXT = {  # what each part still needs after the questions; shown at the end of setup
+    "food": 'log a meal: bin/macros.py add "Oatmeal" 300 10 54 5   (or tell your AI what you ate)',
+    "weight": "log a weigh-in: bin/macros.py weight <number>",
+    "training": "load a plan if you want one: bin/macros.py import-plan examples/full-body.csv",
+    "supplements": 'make your checklist: bin/macros.py supp-plan "Vitamin D" 1 "<dose>"',
+    "labs": 'add results: bin/labs.py add 2024-01-31 "LDL" 96 --ref 0-99',
+    "treatment": 'log the last date: bin/labs.py dose "<name>" 2024-01-31',
+    "progress": "log a measurement: bin/macros.py measure waist <number>   (photos: docs/PROGRESS.md)",
+    "medical": "write conditions, medicines, allergies and injuries you want considered in data/profile.md",
+    "reminders": "choose where they go, then schedule: bin/remind.py channel desktop, bin/remind.py install",
+}
+
+
+def setup(ask=input):
+    """The onboarding questions without any AI, so nothing important depends on a model asking it. Saves after every answer."""
+    if not CONFIG.exists():
+        save({"modules": dict.fromkeys(MODULES), "answers": {}})
+    print("Your data is saved as plain files on this computer: " + str(DATA) + "\nIf you use an AI with it, what you type goes to that AI's provider, "
+          "unless the model runs on your computer.\nPress Enter to skip any question. Ctrl-C stops; you can carry on later.")
+    if "goal_note" not in load()["answers"] and ask("OK to go on? [y/N] ").strip().lower() not in ("y", "yes"):
+        print("Nothing was asked or saved. Start again any time.")
+        return False
+    asked = lambda k: k in load()["answers"]
+
+    def question(k):
+        while not asked(k):
+            print("\n" + QUESTIONS[k])
+            try:
+                set_key(k, ask("> ").strip() or "skip")
+            except SystemExit as e:
+                print(e)
+
+    question("goal_note")
+    question("units")
+    if unfinished(load())[0]:
+        print("\nNow pick the parts you want. Everything stays off unless you type y.")
+    for m, (what, _) in MODULES.items():
+        c = load()
+        if c["modules"][m] is None:
+            yes = not (m == "coach" and not c["modules"]["training"]) and ask(f"  {m}: {what}? [y/N] ").strip().lower() in ("y", "yes")
+            c["modules"][m] = yes
+            save(c)
+    while left := unfinished(load())[1]:
+        question(left[0])
+    if is_on("food") and answer("safety_screen") == "no" and not TARGETS.exists():
+        print()
+        try:
+            targets(False)
+            if ask("Use these numbers? You can change them later. [y/N] ").strip().lower() in ("y", "yes"):
+                targets(True)
+        except SystemExit as e:
+            print(e)
+    elif is_on("food") and answer("safety_screen") != "no":
+        print("\nNo calorie targets then. You can still log food, or turn it off with: bin/health.py off food")
+    print("\nThe questions are done. Change anything with bin/health.py on, off or set.")
+    todo = [f"  {m}: {NEXT[m]}" for m in MODULES if m in NEXT and is_on(m)]
+    if todo:
+        print("Next, for the parts you picked:\n" + "\n".join(todo))
+    print("Your data exists only on this computer: see Backup in docs/PRIVACY.md.")
+    return True
 
 
 def keys():
@@ -311,7 +405,7 @@ def doctor():
     if (ROOT / ".git").exists():
         tracked = subprocess.run(["git", "-C", str(ROOT), "ls-files", "data"], capture_output=True, text=True).stdout.split()
         line("FAIL" if tracked else "ok", f"personal files tracked by git: {len(tracked)}" + (" -> git rm -r --cached data" if tracked else ""))
-    todo = [m for m, v in c["modules"].items() if v is None] + [k for k in asked_keys(c) if k not in c["answers"]]
+    todo = sum(unfinished(c), [])
     line("WARN" if todo else "ok", "setup: " + ("not asked yet: " + ", ".join(todo) if todo else "complete"))
     if c["modules"]["labs"] and not shutil.which("pdftotext"):
         line("WARN", "pdftotext missing: LabCorp PDF import won't work (brew install poppler / apt install poppler-utils); adding results by hand does")
@@ -331,6 +425,13 @@ def main(argv):
         return status()
     if cmd == "status":
         return status()
+    if cmd == "setup":
+        try:
+            setup()
+            return
+        except (EOFError, KeyboardInterrupt):
+            print("\nSaved so far. Carry on with: bin/health.py setup")
+            return
     if cmd in ("on", "off"):
         return switch(args, cmd == "on")
     if cmd == "set" and len(args) >= 2:
