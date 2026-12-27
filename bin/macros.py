@@ -117,14 +117,23 @@ def save_food(food):
 
 
 def saved_foods():
-    """Saved foods by lower-case name; the newest line of each counts."""
-    out = {}
+    """Saved foods by lower-case name; the newest line of each counts. A line that does not fit the header is skipped, never guessed at."""
+    number = re.compile(r"\d+\.?\d*|\.\d+|\d{1,3}(,\d{3})+(\.\d+)?")  # a comma only between thousands: "150,12,1" is a swallowed line
+    def fits(r):
+        cells = {c: (r.get(c) or "").strip(" \t") for c in NUTR}  # not line breaks: they mean a quote was never closed
+        return bool(cells["kcal"]) and all(number.fullmatch(v) for v in cells.values() if v)
+    out, bad = {}, []
     for r in rows(FOODS):
+        extra = r.pop(None, None) is not None  # more cells than the header, as in 1,200 without quotes
         r = {(k or "").strip().lower(): v for k, v in r.items()}
-        if r.get("name"):
-            key = r["name"].strip().lower()
-            out.pop(key, None)
-            out[key] = r
+        name = (r.get("name") or "").strip()
+        if name and (extra or not fits(r)):
+            bad.append(name)
+        elif name:
+            out.pop(name.lower(), None)
+            out[name.lower()] = r
+    if bad:
+        print(f"{FOODS.name}: skipped damaged line(s) for {', '.join(bad)} (a stray quote or comma, or no calories?)", file=sys.stderr)
     return out
 
 

@@ -240,6 +240,19 @@ class Tracking(Cli):
         (self.data / "foods.csv").chmod(0o444)  # write-protected
         self.assertIn("NOT saved", self.run_cli("macros", "add", "Egg", "80", "6", "0", "5", "--save"))
 
+    def test_a_damaged_saved_line_never_supplies_the_numbers(self):
+        self.on("food")
+        good = f"{self.HEAD}\nEgg,,70,6,0,5,,,,\n"
+        for broken in ("Egg,,1,200,50,100,60,,,,", 'Egg,2,"150,12,1,10,0,0,0,0', 'Egg,2,150,"12,1,10,0,0,0,0', 'Egg,2,150,12,1,10,0,140,"5,200', "Egg, white,1 cup,17,4,0,0,,,,", "Egg, white,,200,4,45,0,,,,", "Egg, white,1 cup,200,4,45,0,1,0,0,0", 'Egg,"large,70,6,0,5\nToast,,90,3,15,1'):
+            (self.data / "foods.csv").write_text(f"{good}{broken}\n")
+            self.assertIn("skipped", self.run_cli("macros", "food", "egg"))
+            last = self.rows("log.csv")[-1]
+            self.assertEqual((last["kcal"], last["protein"]), ("70.0", "6.0"), broken)
+        for fine, kcal in (('Egg,,"1,070.5",6,0,5,,,,', "1070.5"), ("Egg, , 90 ,6,0,5, , , , ", "90.0")):
+            (self.data / "foods.csv").write_text(f"{good}{fine}\n")
+            self.assertNotIn("skipped", self.run_cli("macros", "food", "egg"))
+            self.assertEqual(self.rows("log.csv")[-1]["kcal"], kcal)
+
     def test_undo_without_a_source_column_removes_nothing(self):
         self.on("food")
         (self.data / "log.csv").write_text("date,time,meal,food,kcal\n2024-01-01,08:00,breakfast,Mine,100\n")
