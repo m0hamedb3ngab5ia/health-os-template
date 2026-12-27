@@ -236,6 +236,9 @@ class Tracking(Cli):
             out, after = self.save_egg(before)
             self.assertIn("NOT saved", out)
             self.assertEqual(after, before if isinstance(before, bytes) else before.encode())
+        (self.data / "foods.csv").write_text(self.HEAD + "\n")
+        (self.data / "foods.csv").chmod(0o444)  # write-protected
+        self.assertIn("NOT saved", self.run_cli("macros", "add", "Egg", "80", "6", "0", "5", "--save"))
 
     def test_undo_without_a_source_column_removes_nothing(self):
         self.on("food")

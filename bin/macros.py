@@ -99,7 +99,7 @@ def save_food(food):
         text = FOODS.read_bytes().decode("utf-8-sig") if FOODS.exists() else ""  # -sig: Excel puts a mark before the first column name
         head = next(csv.reader(io.StringIO(text, newline="")), FOOD_COLS)
         list(csv.reader(io.StringIO(text, newline=""), strict=True))  # a quote never closed would swallow the new line
-    except (UnicodeDecodeError, csv.Error) as e:
+    except (OSError, UnicodeDecodeError, csv.Error) as e:
         return f"cannot read it ({e})"
     head = [h.strip().lower() for h in head]
     missing = [c for c, v in food.items() if c not in head and v not in (None, "")]
@@ -109,8 +109,11 @@ def save_food(food):
     out = io.StringIO(newline="")
     csv.writer(out).writerows(([] if text else [head]) + [[food.get(h, "") for h in head]])
     glue = end if text and not text.endswith(("\n", "\r")) else ""
-    with FOODS.open("ab") as f:
-        f.write((glue + out.getvalue().replace("\r\n", end)).encode())
+    try:
+        with FOODS.open("ab") as f:
+            f.write((glue + out.getvalue().replace("\r\n", end)).encode())
+    except OSError as e:  # write-protected, disk full
+        return f"cannot write it ({e})"
 
 
 def saved_foods():
