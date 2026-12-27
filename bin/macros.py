@@ -64,7 +64,7 @@ def supps_due(day):
 def rows(path):
     if not path.exists():
         return []
-    with path.open(newline="", encoding="utf-8") as f:
+    with path.open(newline="", encoding="utf-8-sig") as f:  # -sig: Excel puts a mark before the first column name
         return list(csv.DictReader(f))
 
 
@@ -90,6 +90,27 @@ def rewrite(path, cols, data, sort=True):
         w.writeheader()
         w.writerows(by_date(data) if sort else data)
     tmp.replace(path)
+
+
+def save_food(food):
+    """Add or replace one saved food. People edit foods.csv by hand: their own columns and odd rows must survive."""
+    table = []
+    if FOODS.exists():
+        with FOODS.open(newline="", encoding="utf-8-sig") as f:
+            table = list(csv.reader(f))
+    head = [h.strip().lower() if h.strip().lower() in FOOD_COLS else h for h in (table[0] if table else [])]
+    head += [c for c in FOOD_COLS if c not in head]
+    keep, old = [], {}
+    for r in table[1:]:
+        d = dict(zip(head, r))
+        if d.get("name", "").lower() == food["name"].lower():
+            old = d
+        else:
+            keep.append(r)
+    tmp = FOODS.with_name(FOODS.name + ".tmp")
+    with tmp.open("w", newline="", encoding="utf-8") as f:
+        csv.writer(f).writerows([head, *keep, [{**old, **food}.get(h, "") for h in head]])
+    tmp.replace(FOODS)
 
 
 def num(x):
@@ -212,8 +233,8 @@ def import_csv(kind, path):
             else:
                 add.append(r)
     if kind == "food":  # imported rows first, then what you logged, in the order you logged it: `undo` takes the last of those
-        mine = [r for r in old if r["source"] == "log"]
-        rewrite(dest, cols, by_date([r for r in old if r["source"] != "log"] + add) + mine, sort=False)
+        mine = [r for r in old if r.get("source") == "log"]
+        rewrite(dest, cols, by_date([r for r in old if r.get("source") != "log"] + add) + mine, sort=False)
     else:
         rewrite(dest, cols, old + add)
     print(f"{kind}: {len(add)} added, {len(new) - len(add)} already there")
@@ -423,11 +444,10 @@ def main(argv=None):
         else:
             vals = {m: getattr(args, m) for m in NUTR}
             name, qty = args.food, args.qty
-            if args.save:
-                others = [r for r in rows(FOODS) if r["name"].lower() != name.lower()]  # saved again: new numbers replace the old
-                rewrite(FOODS, FOOD_COLS, others + [{"name": name, "qty": qty, **vals}], sort=False)
         append(LOG, LOG_COLS, {"date": day, "time": now.strftime("%H:%M"), "meal": args.meal or guess_meal(now),
                                "food": name, "qty": qty, **vals, "source": "log"})
+        if args.cmd == "add" and args.save:  # after the log line: a problem here must not lose the meal
+            save_food({"name": name, "qty": qty, **vals})
         report(day)
     elif args.cmd == "weight":
         rewrite(WEIGHT, WEIGHT_COLS, [r for r in rows(WEIGHT) if r["date"] != day] + [{"date": day, "weight": f"{args.n:g}", "source": "log"}])
@@ -479,7 +499,7 @@ def main(argv=None):
             print(f"7 days: fish {count(FISH)} servings · fruit/veg {count(PRODUCE)} servings (rough, by name)")
     elif args.cmd == "undo":
         data = rows(LOG)
-        i = max((i for i, r in enumerate(data) if r["source"] == "log"), default=None)
+        i = max((i for i, r in enumerate(data) if r.get("source") == "log"), default=None)
         if i is None:
             sys.exit("nothing to undo: no food logged here (imported rows are left alone)")
         last = data.pop(i)

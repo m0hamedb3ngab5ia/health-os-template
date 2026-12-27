@@ -195,6 +195,27 @@ class Tracking(Cli):
             self.run_cli("macros", "add", name, kcal, "4", "45", "0", "--save")
         self.assertEqual([(r["name"], r["kcal"]) for r in self.rows("foods.csv")], [("Egg", "70.0"), ("rice", "250.0")])
 
+    def test_saving_a_food_works_with_a_hand_edited_file(self):
+        self.on("food")
+        foods, head = self.data / "foods.csv", "name,qty,kcal,protein,carbs,fat,fiber,sodium,added_sugar,potassium"
+        add = lambda kcal: self.run_cli("macros", "add", "Egg", kcal, "6", "0", "5", "--save")
+        foods.write_text(f"{head},Notes\nEgg,,70,6,0,5,,,,,large\nRice,,200,4,45,0,,,,,\n")  # own column
+        add("80")
+        self.assertEqual([(r["name"], r["kcal"], r["Notes"]) for r in self.rows("foods.csv")], [("Rice", "200", ""), ("Egg", "80.0", "large")])
+        foods.write_text(f"{head}\nRice,,200,4,45,0,,,,,\n")  # trailing comma
+        add("81")
+        foods.write_text("\ufeffName,kcal\nRice,200\n", encoding="utf-8")  # saved by Excel, columns missing
+        add("82")
+        self.run_cli("macros", "food", "rice")
+        self.assertEqual([r["kcal"] for r in self.rows("log.csv")][:3], ["80.0", "81.0", "82.0"])
+        self.assertEqual([r["kcal"] for r in self.rows("log.csv")][3], "200.0")
+
+    def test_undo_without_a_source_column_removes_nothing(self):
+        self.on("food")
+        (self.data / "log.csv").write_text("date,time,meal,food,kcal\n2024-01-01,08:00,breakfast,Mine,100\n")
+        self.assertIn("nothing to undo", self.run_cli("macros", "undo", ok=False))
+        self.assertEqual(len(self.rows("log.csv")), 1)
+
     def test_import_twice_adds_once_and_keeps_real_repeats(self):
         self.on("food", "weight")
         f = Path(self.tmp.name) / "x.csv"
