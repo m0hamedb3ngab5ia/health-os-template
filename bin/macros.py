@@ -13,7 +13,7 @@ Each command works only when its module is on (bin/health.py status).
   macros.py today [--date YYYY-MM-DD]                   totals vs targets, what is left, checklist
   macros.py week                                        last 7 days
   macros.py weeks [N]                                   last N weeks: food, weight, sessions, sets and volume side by side
-  macros.py undo                                        drop the last food line
+  macros.py undo                                        drop the last food you logged (never an imported row)
   macros.py import <food|weight|exercise|workouts> <file.csv>   history from another app (columns: docs/DATA.md); safe to repeat
   macros.py import-plan <plan.xlsx|plan.csv>...         copy a training plan's exercises into data/plan.csv
 """
@@ -64,7 +64,7 @@ def supps_due(day):
 def rows(path):
     if not path.exists():
         return []
-    with path.open(newline="", encoding="utf-8") as f:
+    with path.open(newline="", encoding="utf-8-sig") as f:  # -sig: Excel puts a mark before the first column name
         return list(csv.DictReader(f))
 
 
@@ -78,14 +78,39 @@ def append(path, cols, row):
         w.writerow(row)
 
 
+def by_date(data):
+    return sorted(data, key=lambda r: (r.get("date", ""), r.get("time") or ""))
+
+
 def rewrite(path, cols, data, sort=True):
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")  # a crash mid-write must not eat the history
     with tmp.open("w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, cols)
         w.writeheader()
-        w.writerows(sorted(data, key=lambda r: (r.get("date", ""), r.get("time") or "")) if sort else data)
+        w.writerows(by_date(data) if sort else data)
     tmp.replace(path)
+
+
+def save_food(food):
+    """Add or replace one saved food. People edit foods.csv by hand: their own columns and odd rows must survive."""
+    table = []
+    if FOODS.exists():
+        with FOODS.open(newline="", encoding="utf-8-sig") as f:
+            table = list(csv.reader(f))
+    head = [h.strip().lower() if h.strip().lower() in FOOD_COLS else h for h in (table[0] if table else [])]
+    head += [c for c in FOOD_COLS if c not in head]
+    keep, old = [], {}
+    for r in table[1:]:
+        d = dict(zip(head, r))
+        if d.get("name", "").lower() == food["name"].lower():
+            old = d
+        else:
+            keep.append(r)
+    tmp = FOODS.with_name(FOODS.name + ".tmp")
+    with tmp.open("w", newline="", encoding="utf-8") as f:
+        csv.writer(f).writerows([head, *keep, [{**old, **food}.get(h, "") for h in head]])
+    tmp.replace(FOODS)
 
 
 def num(x):
@@ -207,7 +232,11 @@ def import_csv(kind, path):
                 left[k] -= 1
             else:
                 add.append(r)
-    rewrite(dest, cols, old + add)
+    if kind == "food":  # imported rows first, then what you logged, in the order you logged it: `undo` takes the last of those
+        mine = [r for r in old if r.get("source") == "log"]
+        rewrite(dest, cols, by_date([r for r in old if r.get("source") != "log"] + add) + mine, sort=False)
+    else:
+        rewrite(dest, cols, old + add)
     print(f"{kind}: {len(add)} added, {len(new) - len(add)} already there")
 
 
@@ -415,10 +444,10 @@ def main(argv=None):
         else:
             vals = {m: getattr(args, m) for m in NUTR}
             name, qty = args.food, args.qty
-            if args.save:
-                append(FOODS, FOOD_COLS, {"name": name, "qty": qty, **vals})
         append(LOG, LOG_COLS, {"date": day, "time": now.strftime("%H:%M"), "meal": args.meal or guess_meal(now),
                                "food": name, "qty": qty, **vals, "source": "log"})
+        if args.cmd == "add" and args.save:  # after the log line: a problem here must not lose the meal
+            save_food({"name": name, "qty": qty, **vals})
         report(day)
     elif args.cmd == "weight":
         rewrite(WEIGHT, WEIGHT_COLS, [r for r in rows(WEIGHT) if r["date"] != day] + [{"date": day, "weight": f"{args.n:g}", "source": "log"}])
@@ -470,10 +499,12 @@ def main(argv=None):
             print(f"7 days: fish {count(FISH)} servings · fruit/veg {count(PRODUCE)} servings (rough, by name)")
     elif args.cmd == "undo":
         data = rows(LOG)
-        if data:
-            last = data.pop()
-            rewrite(LOG, LOG_COLS, data, sort=False)
-            print("removed:", last["date"], last["food"], last["kcal"], "kcal")
+        i = max((i for i, r in enumerate(data) if r.get("source") == "log"), default=None)
+        if i is None:
+            sys.exit("nothing to undo: no food logged here (imported rows are left alone)")
+        last = data.pop(i)
+        rewrite(LOG, LOG_COLS, data, sort=False)
+        print("removed:", last["date"], last["food"], last["kcal"], "kcal")
     elif args.cmd == "import":
         import_csv(args.kind, args.file)
     elif args.cmd == "import-plan":
