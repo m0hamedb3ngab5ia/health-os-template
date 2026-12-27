@@ -44,12 +44,19 @@ def system_prompt():
     return (ROOT / "AGENTS.md").read_text(encoding="utf-8") + NOTE + ", ".join(skills)
 
 
+def needs_ok(script, args):
+    """Steps the person decides, not the model: opening a file from anywhere on the computer, the schedule, and where notifications go."""
+    if script == "macros":
+        return "import" in args or "import-plan" in args
+    return script == "remind" and (args[:1] in (["install"], ["uninstall"]) or args[:2] in (["channel", "ntfy"], ["detail", "on"]))
+
+
 def run(script, args, ask=input):
     if script not in SCRIPTS or not isinstance(args, list):
         return "error: script must be one of " + ", ".join(SCRIPTS) + " and args a list of strings"
     args = [str(a) for a in args]
-    if script == "remind" and args[:1] in (["install"], ["uninstall"]):  # changes the computer, so the person decides, not the model
-        if ask(f"  The AI wants to {args[0]} the reminder schedule on this computer. OK? [y/N] ").strip().lower() not in ("y", "yes"):
+    if needs_ok(script, args):
+        if ask(f"  The AI wants to run: {script} {' '.join(map(repr, args))}\n  OK? [y/N] ").strip().lower() not in ("y", "yes"):
             return "the user said no"
     try:
         r = subprocess.run([sys.executable, str(ROOT / "bin" / f"{script}.py"), *args], capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)

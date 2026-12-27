@@ -16,7 +16,8 @@ Codex and other sandboxed agents may ask before they write to `data/`. That is e
 
 ## Any model: `bin/chat.py`
 A small chat program that needs only Python. It gives the model three tools: run the Health OS scripts, read files of this project (never those of a part that is off),
-and save your medical notes. It can't run other commands or read the rest of your computer. Changing the reminder schedule always asks you first.
+and save your medical notes. It can't run other commands. It asks you first, in the terminal, before it imports a file, changes the reminder schedule or
+sets where notifications go.
 
 **Local, with [Ollama](https://ollama.com):**
 ```sh

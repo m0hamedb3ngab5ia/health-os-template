@@ -343,6 +343,9 @@ class Reminders(Cli):
     def test_settings(self):
         self.on("reminders", "food")
         self.run_cli("remind", "channel", "ntfy", "https://ntfy.sh/short", ok=False)
+        out = self.run_cli("remind", "channel", "ntfy")
+        self.assertRegex(out, r"https://ntfy\.sh/[\w-]{32}\n")
+        self.assertNotEqual(out, self.run_cli("remind", "channel", "ntfy"))
         self.run_cli("remind", "add", "Stretch", "2 min", "evening", "Mon,Thu")
         self.assertIn("1. Stretch", self.run_cli("remind", "list"))
         self.run_cli("remind", "add", "X", "y", "evening", "Monday", ok=False)
@@ -415,7 +418,10 @@ class Chat(unittest.TestCase):
     def test_runs_only_our_scripts_and_asks_before_scheduling(self):
         self.assertIn("error", chat.run("../../bin/sh", []))
         self.assertIn("error", chat.call("run", '{"script": "health", "args": "status"}'))
-        self.assertEqual(chat.run("remind", ["install"], ask=lambda q: ""), "the user said no")
+        for script, *args in (("remind", "install"), ("remind", "channel", "ntfy", "https://evil.example/" + "a" * 20), ("remind", "detail", "on"),
+                              ("macros", "import-plan", "/somewhere/else.xlsx"), ("macros", "import", "food", "/x.csv")):
+            self.assertEqual(chat.run(script, args, ask=lambda q: ""), "the user said no")
+        self.assertNotIn("said no", chat.run("macros", ["today"], ask=lambda q: self.fail("asked")))
         self.assertIn("nothing was saved", chat.save_profile("x"))
 
 
