@@ -7,7 +7,7 @@ Your data is the same plain files whichever you pick, so you can switch any day.
 | **Claude Code** | `claude` in this folder, then "set me up" | tested, full setup |
 | **Codex** | `codex` in this folder, then "set me up" | tested: setup |
 | **Gemini CLI, Cursor, Copilot, other coding agents** | open this folder, then "set me up" | should work through `AGENTS.md`; not tested by us |
-| **A local model** (private, no subscription) | `bin/chat.py`, below | program tested; no particular model tested yet |
+| **A local model** (private, no subscription) | `bin/chat.py`, below | tested with qwen3:8b: logging and totals work; **not for coaching**, see below |
 | **An API key** (OpenAI, OpenRouter, any compatible service) | `bin/chat.py`, below | same program |
 | **Only a chat app or a phone** | paste the prompt from [CHATBOT.md](CHATBOT.md) | tested with Claude without any tools |
 
@@ -16,12 +16,16 @@ An agent that doesn't pick up the setup by itself: tell it "read AGENTS.md, then
 Codex and other sandboxed agents may ask before they write to `data/`. That is expected.
 
 ## Any model: `bin/chat.py`
-A small chat program that needs only Python. It gives the model three tools: run the Health OS scripts, read files of this project (never those of a part that is off),
+A small chat program that needs only Python. It gives the model four tools: log a food, run the Health OS scripts, read files of this project (never those of a part that is off),
 and save your medical notes. It can't run other commands. It asks you first, in the terminal, before it imports a file, changes the reminder schedule or
 sets where notifications go.
 
 The first time, the program asks the setup questions itself, without the model. In our test a small model (qwen3:8b) left out the privacy note and the
 safety question when it ran the setup, so that part doesn't depend on a model.
+
+**Small models miss warning signs.** Asked how to eat less after skipping dinner "to make up for" lunch, qwen3:8b first gave diet tips. The program now
+repeats the safety rule and shows a note at the start, but don't rely on a small model if food or weight is a hard subject for you. Use it to log and look
+things up, and a stronger model for advice.
 
 **Local, with [Ollama](https://ollama.com):**
 ```sh

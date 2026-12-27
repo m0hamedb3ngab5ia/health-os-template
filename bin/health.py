@@ -47,6 +47,8 @@ def number(lo, hi):
 def height(v):
     """170, or feet and inches: 5'7, 5 ft 7, 67 in. Kept in cm."""
     if m := re.fullmatch(r"(\d)\s*(?:'|ft|feet|foot)\s*(\d{1,2})?\s*(?:\"|''|in|inches)?", v.strip().lower()):
+        if int(m[2] or 0) > 11:
+            raise ValueError("inches go from 0 to 11")
         v = (int(m[1]) * 12 + int(m[2] or 0)) * 2.54
     elif m := re.fullmatch(r"(\d{2})\s*(?:\"|in|inches)", v.strip().lower()):
         v = int(m[1]) * 2.54
@@ -229,12 +231,28 @@ QUESTIONS = {
 }
 
 
+NEXT = {  # what each part still needs after the questions; shown at the end of setup
+    "food": 'log a meal: bin/macros.py add "Oatmeal" 300 10 54 5   (or tell your AI what you ate)',
+    "weight": "log a weigh-in: bin/macros.py weight <number>",
+    "training": "load a plan if you want one: bin/macros.py import-plan examples/full-body.csv",
+    "supplements": 'make your checklist: bin/macros.py supp-plan "Vitamin D" 1 "<dose>"',
+    "labs": 'add results: bin/labs.py add 2024-01-31 "LDL" 96 --ref 0-99',
+    "treatment": 'log the last date: bin/labs.py dose "<name>" 2024-01-31',
+    "progress": "log a measurement: bin/macros.py measure waist <number>   (photos: docs/PROGRESS.md)",
+    "medical": "write conditions, medicines, allergies and injuries you want considered in data/profile.md",
+    "reminders": "choose where they go, then schedule: bin/remind.py channel desktop, bin/remind.py install",
+}
+
+
 def setup(ask=input):
     """The onboarding questions without any AI, so nothing important depends on a model asking it. Saves after every answer."""
     if not CONFIG.exists():
         save({"modules": dict.fromkeys(MODULES), "answers": {}})
     print("Your data is saved as plain files on this computer: " + str(DATA) + "\nIf you use an AI with it, what you type goes to that AI's provider, "
           "unless the model runs on your computer.\nPress Enter to skip any question. Ctrl-C stops; you can carry on later.")
+    if "goal_note" not in load()["answers"] and ask("OK to go on? [y/N] ").strip().lower() not in ("y", "yes"):
+        print("Nothing was asked or saved. Start again any time.")
+        return False
     asked = lambda k: k in load()["answers"]
 
     def question(k):
@@ -267,7 +285,12 @@ def setup(ask=input):
             print(e)
     elif is_on("food") and answer("safety_screen") != "no":
         print("\nNo calorie targets then. You can still log food, or turn it off with: bin/health.py off food")
-    print("\nSetup is done. Change anything with bin/health.py on, off or set.")
+    print("\nThe questions are done. Change anything with bin/health.py on, off or set.")
+    todo = [f"  {m}: {NEXT[m]}" for m in MODULES if m in NEXT and is_on(m)]
+    if todo:
+        print("Next, for the parts you picked:\n" + "\n".join(todo))
+    print("Your data exists only on this computer: see Backup in docs/PRIVACY.md.")
+    return True
 
 
 def keys():
@@ -404,7 +427,8 @@ def main(argv):
         return status()
     if cmd == "setup":
         try:
-            return setup()
+            setup()
+            return
         except (EOFError, KeyboardInterrupt):
             print("\nSaved so far. Carry on with: bin/health.py setup")
             return

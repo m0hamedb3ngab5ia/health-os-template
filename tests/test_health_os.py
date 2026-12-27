@@ -397,26 +397,37 @@ class SetupWithoutAi(unittest.TestCase):
 
     def test_full_setup_asks_again_after_a_bad_answer(self):
         # goal, units (bad, good), food y, weight y, 8 parts no (coach is not asked without training), then food questions
-        out, c, saved = self.answer("feel fitter", "stone", "imperial", "y", "y", *[""] * 7, "maybe", "no", "lose", "", "38", "5'9", "185", "male", "light", "y")
-        self.assertIn("Setup is done", out)
+        out, c, saved = self.answer("y", "feel fitter", "stone", "imperial", "y", "y", *[""] * 7, "maybe", "no", "lose", "", "38", "5'9", "185", "male", "light", "y")
+        self.assertIn("The questions are done", out)
+        self.assertIn("weight: log a weigh-in", out)
+        self.assertNotIn("labs: add", out)
         self.assertEqual([m for m, v in c["modules"].items() if v], ["food", "weight"])
         self.assertEqual((c["answers"]["goal_note"], c["answers"]["height_cm"], saved), ("feel fitter", 175.3, True))
 
     def test_safety_yes_or_skip_means_no_body_questions(self):
         for screen in ("yes", ""):
-            out, c, saved = self.answer("", "metric", "y", "", *[""] * 7, screen)
+            out, c, saved = self.answer("y", "", "metric", "y", "", *[""] * 7, screen)
             self.assertIn("No calorie targets", out)
             self.assertEqual((sorted(c["answers"]), saved), (["goal_note", "safety_screen", "units"], False))
 
     def test_stopping_halfway_keeps_answers(self):
-        out, c, _ = self.answer("feel fitter")
+        out, c, _ = self.answer("y", "feel fitter")
         self.assertIn("Saved so far", out)
         self.assertEqual(c["answers"], {"goal_note": "feel fitter"})
 
+    def test_no_consent_asks_and_saves_nothing(self):
+        out, c, _ = self.answer("")
+        self.assertIn("Nothing was asked", out)
+        self.assertNotIn("What do you want", out)
+        self.assertEqual(c["answers"], {})
+
+    def test_every_part_has_a_next_step(self):
+        self.assertEqual([m for m in health.MODULES if m not in health.NEXT], ["coach"])  # coach works once training does
+
     def test_heights(self):
-        for text, cm in (("170", 170), ("5'7", 170.2), ("5 ft 7 in", 170.2), ("5'7\"", 170.2), ("67 in", 170.2), ("6ft", 182.9)):
+        for text, cm in (("170", 170), ("5'7", 170.2), ("5 ft 7 in", 170.2), ("5'7\"", 170.2), ("67 in", 170.2), ("6ft", 182.9), ("5'11", 180.3)):
             self.assertEqual(health.height(text), cm, text)
-        for bad in ("5.7", "57", "tall"):
+        for bad in ("5.7", "57", "tall", "5'12", "5'17"):
             self.assertRaises(ValueError, health.height, bad)
 
 
@@ -434,6 +445,14 @@ class Chat(unittest.TestCase):
         self.assertEqual([m["role"] for m in msgs], ["user", "assistant", "tool", "assistant"])
         self.assertIn("training", msgs[2]["content"])
         self.assertIn("all set", shown[-1])
+
+    def test_log_food_tool(self):
+        meal = json.dumps({"food": "Egg", "amount": "2 large", "meal": "breakfast", "kcal": 143, "protein": 12.6, "carbs": 0.7, "fat": 9.5, "fiber": 0})
+        self.assertIn("is off", chat.call("log_food", meal))
+        health.save({"modules": {"food": True}, "answers": {}})
+        (health.DATA / "log.csv").unlink()
+        self.assertRegex(chat.call("log_food", meal), r"breakfast +Egg +143 kcal")
+        self.assertIn("error", chat.call("log_food", '{"food": "Egg"}'))
 
     def test_looping_model_is_stopped(self):
         loop = {"content": "", "tool_calls": [{"id": "1", "function": {"name": "nope", "arguments": "{"}}]}
@@ -453,6 +472,8 @@ class Chat(unittest.TestCase):
 
     def test_runs_only_our_scripts_and_asks_before_scheduling(self):
         self.assertIn("error", chat.run("../../bin/sh", []))
+        self.assertIn("log-food", chat.TOOLS[1]["function"]["parameters"]["properties"]["script"]["enum"])
+        self.assertIn("skipping meals", chat.system_prompt()[-900:])
         self.assertIn("# Log food", chat.run("log-food", []))  # a skill name gives its text
         self.assertIn("error", chat.call("run", '{"script": "health", "args": "status"}'))
         for script, *args in (("remind", "install"), ("remind", "channel", "ntfy", "https://evil.example/" + "a" * 20), ("remind", "detail", "on"),
