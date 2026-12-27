@@ -168,6 +168,33 @@ class Tracking(Cli):
         self.run_cli("macros", "add", "Bad", "-5", "0", "0", "0", ok=False)
         self.run_cli("macros", "add", "Bad", "nan", "0", "0", "0", ok=False)
 
+    def test_undo_takes_the_last_food_logged_never_an_imported_one(self):
+        self.on("food")
+        f = Path(self.tmp.name) / "x.csv"
+        f.write_text("date,food,kcal\n2024-02-01,Imported,70\n")
+        foods = lambda: [r["food"] for r in self.rows("log.csv")]
+        self.run_cli("macros", "add", "First", "100", "1", "1", "1", "--date", "2024-03-01")
+        self.run_cli("macros", "add", "Second", "100", "1", "1", "1", "--date", "2024-01-01")  # logged later, for an earlier day
+        self.run_cli("macros", "import", "food", str(f))
+        self.assertIn("Second", self.run_cli("macros", "undo"))
+        self.assertEqual(foods(), ["Imported", "First"])
+        self.assertIn("First", self.run_cli("macros", "undo"))
+        self.assertIn("nothing to undo", self.run_cli("macros", "undo", ok=False))
+        self.assertEqual(foods(), ["Imported"])
+
+    def test_undo_skips_imported_rows_at_the_end_of_an_older_log(self):
+        self.on("food")
+        (self.data / "log.csv").write_text("date,time,meal,food,qty,kcal,protein,carbs,fat,fiber,sodium,added_sugar,potassium,source\n"
+                                           "2024-01-01,08:00,breakfast,Mine,,100,,,,,,,,log\n2024-02-01,,,Theirs,,70,,,,,,,,import\n")
+        self.assertIn("Mine", self.run_cli("macros", "undo"))
+        self.assertEqual([r["food"] for r in self.rows("log.csv")], ["Theirs"])
+
+    def test_saving_a_food_again_replaces_it(self):
+        self.on("food")
+        for name, kcal in (("Rice", "200"), ("Egg", "70"), ("rice", "250")):
+            self.run_cli("macros", "add", name, kcal, "4", "45", "0", "--save")
+        self.assertEqual([(r["name"], r["kcal"]) for r in self.rows("foods.csv")], [("Egg", "70.0"), ("rice", "250.0")])
+
     def test_import_twice_adds_once_and_keeps_real_repeats(self):
         self.on("food", "weight")
         f = Path(self.tmp.name) / "x.csv"
