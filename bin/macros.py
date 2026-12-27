@@ -92,45 +92,37 @@ def rewrite(path, cols, data, sort=True):
     tmp.replace(path)
 
 
-def is_number(v):
-    try:
-        return abs(float(v.replace(",", ""))) < float("inf")  # also rejects nan
-    except ValueError:
-        return False
-
-
 def save_food(food):
-    """Add or replace one saved food; returns why not when foods.csv cannot be read safely (it is then left alone).
-    People edit it by hand: own columns, odd rows and line endings must survive."""
+    """Add one line to foods.csv; returns why not when the file cannot take it.
+    People edit it by hand, so nothing already there is ever changed: a food saved again gets a new line, and the newest counts."""
     try:
-        text = FOODS.read_bytes().decode() if FOODS.exists() else ""
-        mark = "\ufeff" if text.startswith("\ufeff") else ""  # Excel's, before the first column name; it needs it back
-        text = text[len(mark):]
-        table = list(csv.reader(io.StringIO(text, newline=""), strict=True))
+        text = FOODS.read_bytes().decode("utf-8-sig") if FOODS.exists() else ""  # -sig: Excel puts a mark before the first column name
+        head = next(csv.reader(io.StringIO(text, newline="")), FOOD_COLS)
+        list(csv.reader(io.StringIO(text, newline=""), strict=True))  # a quote never closed would swallow the new line
     except (UnicodeDecodeError, csv.Error) as e:
         return f"cannot read it ({e})"
-    head = [h.strip().lower() if h.strip().lower() in FOOD_COLS else h for h in (table[0] if table else FOOD_COLS)]
-    if "name" not in head:
-        return "its first line has no name column"
-    at, width = head.index("name"), len(head)
-    head += [c for c in FOOD_COLS if c not in head]
-    keep, new = [], []
-    for r in table[1:]:
-        if len(r) > at and r[at].strip().lower() == food["name"].strip().lower():
-            if any(r[width:]) or any(h in NUTR and v.strip() and not is_number(v) for h, v in zip(head, r)):
-                return f"the {r[at]} row does not fit the header (a comma without quotes?)"
-            new = r[:width]
-        else:
-            keep.append(r)
-    new += [""] * (len(head) - len(new))
-    for i, h in enumerate(head):
-        if h in food:
-            new[i] = food[h]
+    head = [h.strip().lower() for h in head]
+    missing = [c for c, v in food.items() if c not in head and v not in (None, "")]
+    if missing:
+        return f"its first line has no column {', '.join(missing)}"
+    end = "\r\n" if "\r\n" in text else "\r" if "\r" in text and "\n" not in text else "\n"
     out = io.StringIO(newline="")
-    csv.writer(out, lineterminator="\n" if text.count("\n") > 2 * text.count("\r\n") else "\r\n").writerows([head, *keep, new])
-    tmp = FOODS.with_name(FOODS.name + ".tmp")
-    tmp.write_bytes((mark + out.getvalue()).encode())
-    tmp.replace(FOODS)
+    csv.writer(out).writerows(([] if text else [head]) + [[food.get(h, "") for h in head]])
+    glue = end if text and not text.endswith(("\n", "\r")) else ""
+    with FOODS.open("ab") as f:
+        f.write((glue + out.getvalue().replace("\r\n", end)).encode())
+
+
+def saved_foods():
+    """Saved foods by lower-case name; the newest line of each counts."""
+    out = {}
+    for r in rows(FOODS):
+        r = {(k or "").strip().lower(): v for k, v in r.items()}
+        if r.get("name"):
+            key = r["name"].strip().lower()
+            out.pop(key, None)
+            out[key] = r
+    return out
 
 
 def num(x):
@@ -471,12 +463,12 @@ def main(argv=None):
 
     if args.cmd in ("add", "food"):
         if args.cmd == "food":
-            match = [r for r in rows(FOODS) if r["name"].lower() == args.name.lower()]
-            if not match:
-                sys.exit(f"no saved food '{args.name}'. Saved: {', '.join(r['name'] for r in rows(FOODS)) or 'none'}")
-            src = match[-1]  # saved again = newer numbers win
+            saved = saved_foods()
+            src = saved.get(args.name.strip().lower())
+            if not src:
+                sys.exit(f"no saved food '{args.name}'. Saved: {', '.join(r['name'] for r in saved.values()) or 'none'}")
             vals = {m: round(num(src.get(m)) * args.mult, 1) for m in NUTR}
-            name, qty = src["name"], args.qty or f"{args.mult:g} x {src['qty']}"
+            name, qty = src["name"], args.qty or f"{args.mult:g} x {src.get('qty') or ''}"
         else:
             vals = {m: getattr(args, m) for m in NUTR}
             name, qty = args.food, args.qty

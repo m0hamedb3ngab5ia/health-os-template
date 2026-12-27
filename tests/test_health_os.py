@@ -189,46 +189,53 @@ class Tracking(Cli):
         self.assertIn("Mine", self.run_cli("macros", "undo"))
         self.assertEqual([r["food"] for r in self.rows("log.csv")], ["Theirs"])
 
-    def test_saving_a_food_again_replaces_it(self):
+    HEAD = "name,qty,kcal,protein,carbs,fat,fiber,sodium,added_sugar,potassium"
+
+    def save_egg(self, before):
+        """foods.csv after `add Egg ... --save`, given what was in it."""
+        foods = self.data / "foods.csv"
+        foods.write_bytes(before if isinstance(before, bytes) else before.encode())
+        out = self.run_cli("macros", "add", "Egg", "80", "6", "0", "5", "--save")
+        self.assertEqual(self.rows("log.csv")[-1]["food"], "Egg")  # whatever happens to foods.csv, the meal counts
+        return out, foods.read_bytes()
+
+    def test_saving_a_food_again_uses_the_new_numbers_and_lists_it_once(self):
         self.on("food")
         for name, kcal in (("Rice", "200"), ("Egg", "70"), ("rice", "250")):
             self.run_cli("macros", "add", name, kcal, "4", "45", "0", "--save")
-        self.assertEqual([(r["name"], r["kcal"]) for r in self.rows("foods.csv")], [("Egg", "70.0"), ("rice", "250.0")])
+        self.assertIn("Saved: Egg, rice\n", self.run_cli("macros", "food", "nope", ok=False))
+        self.run_cli("macros", "food", "RICE", "2")
+        self.assertEqual(self.rows("log.csv")[-1]["kcal"], "500.0")
 
-    def test_saving_a_food_works_with_a_hand_edited_file(self):
+    def test_saving_a_food_never_changes_a_line_that_is_there(self):
         self.on("food")
-        foods, head = self.data / "foods.csv", "name,qty,kcal,protein,carbs,fat,fiber,sodium,added_sugar,potassium"
-        add = lambda kcal: self.run_cli("macros", "add", "Egg", kcal, "6", "0", "5", "--save")
-        foods.write_text(f"{head},Notes\nEgg,,70,6,0,5,,,,,large\nRice,,200,4,45,0,,,,,\n")  # own column
-        add("80")
-        self.assertEqual([(r["name"], r["kcal"], r["Notes"]) for r in self.rows("foods.csv")], [("Rice", "200", ""), ("Egg", "80.0", "large")])
-        foods.write_text(f"{head}\nRice,,200,4,45,0,,,,,\n")  # trailing comma
-        add("81")
-        foods.write_text("\ufeffName,kcal\nRice,200\n", encoding="utf-8")  # saved by Excel, columns missing
-        add("82")
-        self.run_cli("macros", "food", "rice")
-        self.assertEqual([r["kcal"] for r in self.rows("log.csv")][:3], ["80.0", "81.0", "82.0"])
-        self.assertEqual([r["kcal"] for r in self.rows("log.csv")][3], "200.0")
+        h, new = self.HEAD, "Egg,,80.0,6.0,0.0,5.0,,,,"
+        for before, end, row in (
+                (f"{h}\nEgg,,70,6,0,5,,,,\nRice,,200,4,45,0,,,,\n", "\n", new),
+                (f"\ufeff{h}\r\nRice,,200,4,45,0,,,,\r\n", "\r\n", new),  # saved by Excel
+                (f"{h}\rRice,,200,4,45,0,,,,\r", "\r", new),
+                (f"{h},Notes,Notes\nEgg,,70,6,0,5,,,,,a,b\n", "\n", new + ",,"),  # own columns
+                (f"{h}\nEgg, white,,200,4,45,0,,,,\n", "\n", new),  # commas without quotes
+                (f"{h}\nEgg, white,1 cup,200,4,45,0,1,0,0,0\n", "\n", new),
+                (f'{h}\nEgg,"large,70,6,0,5\nSub,6",300,20,30,10\nRice,,200,4,45,0\n', "\n", new),  # a stray quote closed later
+                ("Fat,Name,kcal,protein,carbs\n0,Rice,200,4,45\n", "\n", "5.0,Egg,80.0,6.0,0.0")):
+            out, after = self.save_egg(before)
+            self.assertEqual(after, f"{before}{row}{end}".encode())
+            self.assertNotIn("NOT saved", out)
+            self.run_cli("macros", "food", "egg", "2")
+            self.assertEqual(self.rows("log.csv")[-1]["kcal"], "160.0", before)
+        self.assertEqual(self.save_egg(f"{h}\nRice,,200,4,45,0,,,,")[1], f"{h}\nRice,,200,4,45,0,,,,\n{new}\n".encode())  # no last newline
+        for empty in ("", "\ufeff"):
+            self.assertEqual(self.save_egg(empty)[1], f"{empty}{h}\n{new}\n".encode())
 
-    def test_saving_a_food_leaves_a_file_it_cannot_read_safely_alone(self):
+    def test_saving_a_food_says_so_when_the_file_cannot_take_it(self):
         self.on("food")
-        foods, head = self.data / "foods.csv", "name,qty,kcal,protein,carbs,fat,fiber,sodium,added_sugar,potassium"
-        broken = [f'{head}\nEgg,"large,70,6,0,5\nToast,,90,3,15,1\n',  # a quote never closed swallows the rows after it
-                  f"{head}\nEgg, white,1 cup,200,4,45,0,1,0,0,0\n",  # a comma without quotes: which food is this?
-                  f"{head}\nEgg, white,1 cup,200,4,45,0\n",
-                  "\nname,kcal\nRice,200\n", "Rice,200\n",  # no header on the first line
-                  f"{head}\nCaf\u00e9,,70,6,0,5,,,,\n".encode("latin-1")]
-        for n, text in enumerate(broken, 1):
-            text = text if isinstance(text, bytes) else text.encode()
-            foods.write_bytes(text)
-            self.assertIn("NOT saved", self.run_cli("macros", "add", "Egg", "80", "6", "0", "5", "--save"))
-            self.assertEqual(foods.read_bytes(), text)
-            self.assertEqual(len(self.rows("log.csv")), n)
-        for mark, end in (("", "\n"), ("\ufeff", "\r\n")):  # other lines, line endings and Excel's mark stay
-            foods.write_bytes(f"{mark}{head},note,note{end}Rice,,200,4,45,0,,,,,a,b{end}".encode())
-            before = foods.read_bytes()
-            self.run_cli("macros", "add", "Egg", "80", "6", "0", "5", "--save")
-            self.assertEqual(foods.read_bytes(), before + f"Egg,,80.0,6.0,0.0,5.0,,,,,,{end}".encode())
+        for before in (f'{self.HEAD}\nToast,"large,90,3,15,1\n',  # a quote never closed would swallow the new line
+                       "\nname,kcal\nRice,200\n", "Rice,200\n", "name,kcal\nRice,200\n",  # no header, or no place for the numbers
+                       f"{self.HEAD}\nCaf\u00e9,,70,6,0,5,,,,\n".encode("latin-1")):
+            out, after = self.save_egg(before)
+            self.assertIn("NOT saved", out)
+            self.assertEqual(after, before if isinstance(before, bytes) else before.encode())
 
     def test_undo_without_a_source_column_removes_nothing(self):
         self.on("food")
