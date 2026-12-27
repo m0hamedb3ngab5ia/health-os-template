@@ -23,6 +23,8 @@ Plain CSV and JSON. Dates are `YYYY-MM-DD`. Weights are in the unit chosen at se
 | `profile.md` | medical | free text |
 | `reminders.json` | reminders | channel and your own reminders |
 
+A food saved again gets a new line in `foods.csv`; the last line with that name counts. Nothing already in the file is changed.
+
 ## Importing history
 `bin/macros.py import <food|weight|exercise|workouts> <file.csv>` takes a CSV with the column names above. Required:
 

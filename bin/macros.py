@@ -17,7 +17,7 @@ Each command works only when its module is on (bin/health.py status).
   macros.py import <food|weight|exercise|workouts> <file.csv>   history from another app (columns: docs/DATA.md); safe to repeat
   macros.py import-plan <plan.xlsx|plan.csv>...         copy a training plan's exercises into data/plan.csv
 """
-import argparse, csv, datetime as dt, json, re, sys, zipfile
+import argparse, csv, datetime as dt, io, json, re, sys, zipfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -93,24 +93,39 @@ def rewrite(path, cols, data, sort=True):
 
 
 def save_food(food):
-    """Add or replace one saved food. People edit foods.csv by hand: their own columns and odd rows must survive."""
-    table = []
-    if FOODS.exists():
-        with FOODS.open(newline="", encoding="utf-8-sig") as f:
-            table = list(csv.reader(f))
-    head = [h.strip().lower() if h.strip().lower() in FOOD_COLS else h for h in (table[0] if table else [])]
-    head += [c for c in FOOD_COLS if c not in head]
-    keep, old = [], {}
-    for r in table[1:]:
-        d = dict(zip(head, r))
-        if d.get("name", "").lower() == food["name"].lower():
-            old = d
-        else:
-            keep.append(r)
-    tmp = FOODS.with_name(FOODS.name + ".tmp")
-    with tmp.open("w", newline="", encoding="utf-8") as f:
-        csv.writer(f).writerows([head, *keep, [{**old, **food}.get(h, "") for h in head]])
-    tmp.replace(FOODS)
+    """Add one line to foods.csv; returns why not when the file cannot take it.
+    People edit it by hand, so nothing already there is ever changed: a food saved again gets a new line, and the newest counts."""
+    try:
+        text = FOODS.read_bytes().decode("utf-8-sig") if FOODS.exists() else ""  # -sig: Excel puts a mark before the first column name
+        head = next(csv.reader(io.StringIO(text, newline="")), FOOD_COLS)
+        list(csv.reader(io.StringIO(text, newline=""), strict=True))  # a quote never closed would swallow the new line
+    except (OSError, UnicodeDecodeError, csv.Error) as e:
+        return f"cannot read it ({e})"
+    head = [h.strip().lower() for h in head]
+    missing = [c for c, v in food.items() if c not in head and v not in (None, "")]
+    if missing:
+        return f"its first line has no column {', '.join(missing)}"
+    end = "\r\n" if "\r\n" in text else "\r" if "\r" in text and "\n" not in text else "\n"
+    out = io.StringIO(newline="")
+    csv.writer(out).writerows(([] if text else [head]) + [[food.get(h, "") for h in head]])
+    glue = end if text and not text.endswith(("\n", "\r")) else ""
+    try:
+        with FOODS.open("ab") as f:
+            f.write((glue + out.getvalue().replace("\r\n", end)).encode())
+    except OSError as e:  # write-protected, disk full
+        return f"cannot write it ({e})"
+
+
+def saved_foods():
+    """Saved foods by lower-case name; the newest line of each counts."""
+    out = {}
+    for r in rows(FOODS):
+        r = {(k or "").strip().lower(): v for k, v in r.items()}
+        if r.get("name"):
+            key = r["name"].strip().lower()
+            out.pop(key, None)
+            out[key] = r
+    return out
 
 
 def num(x):
@@ -451,20 +466,23 @@ def main(argv=None):
 
     if args.cmd in ("add", "food"):
         if args.cmd == "food":
-            match = [r for r in rows(FOODS) if r["name"].lower() == args.name.lower()]
-            if not match:
-                sys.exit(f"no saved food '{args.name}'. Saved: {', '.join(r['name'] for r in rows(FOODS)) or 'none'}")
-            src = match[-1]  # saved again = newer numbers win
+            saved = saved_foods()
+            src = saved.get(args.name.strip().lower())
+            if not src:
+                sys.exit(f"no saved food '{args.name}'. Saved: {', '.join(r['name'] for r in saved.values()) or 'none'}")
             vals = {m: round(num(src.get(m)) * args.mult, 1) for m in NUTR}
-            name, qty = src["name"], args.qty or f"{args.mult:g} x {src['qty']}"
+            name, qty = src["name"], args.qty or f"{args.mult:g} x {src.get('qty') or ''}"
         else:
             vals = {m: getattr(args, m) for m in NUTR}
             name, qty = args.food, args.qty
         append(LOG, LOG_COLS, {"date": day, "time": now.strftime("%H:%M"), "meal": args.meal or guess_meal(now),
                                "food": name, "qty": qty, **vals, "source": "log"})
+        problem = None
         if args.cmd == "add" and args.save:  # after the log line: a problem here must not lose the meal
-            save_food({"name": name, "qty": qty, **vals})
+            problem = save_food({"name": name, "qty": qty, **vals})
         report(day)
+        if problem:
+            print(f"meal logged, but NOT saved to {FOODS.name}: {problem}. The file is unchanged; fix it before the next --save (do not log this meal again)")
     elif args.cmd == "weight":
         rewrite(WEIGHT, WEIGHT_COLS, [r for r in rows(WEIGHT) if r["date"] != day] + [{"date": day, "weight": f"{args.n:g}", "source": "log"}])
         prev = latest_weight((dt.date.fromisoformat(day) - dt.timedelta(days=7)).isoformat())
