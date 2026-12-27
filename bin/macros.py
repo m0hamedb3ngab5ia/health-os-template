@@ -118,11 +118,10 @@ def save_food(food):
 
 def saved_foods():
     """Saved foods by lower-case name; the newest line of each counts. A line that does not fit the header is skipped, never guessed at."""
+    number = re.compile(r"\d+\.?\d*|\.\d+|\d{1,3}(,\d{3})+(\.\d+)?")  # a comma only between thousands: "150,12,1" is a swallowed line
     def fits(r):
-        try:
-            return all(abs(float(r[c].replace(",", ""))) < float("inf") for c in NUTR if c == "kcal" or r.get(c))
-        except (KeyError, AttributeError, ValueError):
-            return False
+        cells = {c: (r.get(c) or "").strip() for c in NUTR}
+        return bool(cells["kcal"]) and all(number.fullmatch(v) for v in cells.values() if v)
     out, bad = {}, []
     for r in rows(FOODS):
         extra = r.pop(None, None) is not None  # more cells than the header, as in 1,200 without quotes
