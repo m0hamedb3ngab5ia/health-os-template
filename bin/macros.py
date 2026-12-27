@@ -117,14 +117,24 @@ def save_food(food):
 
 
 def saved_foods():
-    """Saved foods by lower-case name; the newest line of each counts."""
-    out = {}
+    """Saved foods by lower-case name; the newest line of each counts. A line that does not fit the header is skipped, never guessed at."""
+    def fits(r):
+        try:
+            return all(abs(float(r[c].replace(",", ""))) < float("inf") for c in NUTR if c == "kcal" or r.get(c))
+        except (KeyError, AttributeError, ValueError):
+            return False
+    out, bad = {}, []
     for r in rows(FOODS):
+        extra = any(r.pop(None, None) or [])  # filled cells past the last column
         r = {(k or "").strip().lower(): v for k, v in r.items()}
-        if r.get("name"):
-            key = r["name"].strip().lower()
-            out.pop(key, None)
-            out[key] = r
+        name = (r.get("name") or "").strip()
+        if name and (extra or not fits(r)):
+            bad.append(name)
+        elif name:
+            out.pop(name.lower(), None)
+            out[name.lower()] = r
+    if bad:
+        print(f"{FOODS.name}: skipped damaged line(s) for {', '.join(bad)} (a stray quote or comma, or no calories?)", file=sys.stderr)
     return out
 
 
