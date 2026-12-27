@@ -406,6 +406,8 @@ class Chat(unittest.TestCase):
         self.assertIn("Coach", chat.read(".claude/skills/coach/SKILL.md"))
         self.assertEqual(chat.read("data/workouts.csv"), "x\n")
         self.assertIn("is off", chat.read("data/log.csv"))
+        for odd in ("DATA/log.csv", "./DATA/log.csv", "bin/../DATA/log.csv", "Data/LOG.csv", ".GIT/config"):
+            self.assertRegex(chat.read(odd), "is off|error", odd)
         self.assertIn("is off", chat.read(str(health.DATA / "profile.md")))
         for bad in ("/etc/hosts", "../../etc/hosts", "data/../../etc/hosts", ".git/config", "~/.ssh/id_rsa", "data/other.txt"):
             self.assertIn("error", chat.read(bad), bad)

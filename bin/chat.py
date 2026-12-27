@@ -61,7 +61,8 @@ def run(script, args, ask=input):
 def read(path):
     """Project files, plus data files of modules that are on. Nothing else on the computer."""
     p, data = Path(path), health.DATA.resolve()
-    p = (data / Path(*p.parts[1:]) if p.parts[:1] == ("data",) else ROOT / p).resolve()
+    p = (data / Path(*p.parts[1:]) if [x.lower() for x in p.parts[:1]] == ["data"] else ROOT / p).resolve()
+    inside = [x.lower() for x in p.relative_to(ROOT).parts] if ROOT in p.parents else []  # Mac file names ignore case
     if data in p.parents:
         name = p.relative_to(data).parts[0]
         owner = next((m for m, (_, files) in health.MODULES.items() if name in (f.rstrip("/") for f in files)), None)
@@ -69,7 +70,7 @@ def read(path):
             return f"'{owner}' is off, so its files are not read"
         if not owner and name != "config.json":
             return "error: not a Health OS file"
-    elif ROOT not in p.parents or ".git" in p.parts or "data" == p.relative_to(ROOT).parts[0]:
+    elif not inside or ".git" in inside or inside[0] == "data":
         return "error: only files of this project can be read"
     try:
         return p.read_text(encoding="utf-8")[:40000]

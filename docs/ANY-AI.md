@@ -5,11 +5,11 @@ Your data is the same plain files whichever you pick, so you can switch any day.
 | You have | Do this | Status |
 |---|---|---|
 | **Claude Code** | `claude` in this folder, then "set me up" | tested, full setup |
-| **Codex** | `codex` in this folder, then "set me up" | @CODEX@ |
+| **Codex** | `codex` in this folder, then "set me up" | tested: setup |
 | **Gemini CLI, Cursor, Copilot, other coding agents** | open this folder, then "set me up" | should work through `AGENTS.md`; not tested by us |
-| **A local model** (private, no subscription) | `bin/chat.py`, below | @LOCAL@ |
+| **A local model** (private, no subscription) | `bin/chat.py`, below | program tested; no particular model tested yet |
 | **An API key** (OpenAI, OpenRouter, any compatible service) | `bin/chat.py`, below | same program |
-| **Only a chat app or a phone** | paste the prompt from [CHATBOT.md](CHATBOT.md) | @CHATBOT@ |
+| **Only a chat app or a phone** | paste the prompt from [CHATBOT.md](CHATBOT.md) | tested with Claude without any tools |
 
 An agent that doesn't pick up the setup by itself: tell it "read AGENTS.md, then set me up".
 Codex and other sandboxed agents may ask before they write to `data/`. That is expected.
@@ -25,7 +25,7 @@ OLLAMA_CONTEXT_LENGTH=32768 ollama serve
 bin/chat.py --model <model>
 ```
 The rules and skills are long, so a short context makes the model forget them. Small models make mistakes: check what they log.
-LM Studio, llama.cpp and vLLM work the same way with `--url`, for example `--url http://localhost:1234/v1`.
+Ollama also lists cloud models; those do not run on your computer. LM Studio, llama.cpp and vLLM work the same way with `--url`, for example `--url http://localhost:1234/v1`.
 
 **A service:**
 ```sh
