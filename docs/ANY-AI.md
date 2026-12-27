@@ -11,6 +11,7 @@ Your data is the same plain files whichever you pick, so you can switch any day.
 | **An API key** (OpenAI, OpenRouter, any compatible service) | `bin/chat.py`, below | same program |
 | **Only a chat app or a phone** | paste the prompt from [CHATBOT.md](CHATBOT.md) | tested with Claude without any tools |
 
+No AI at all: `bin/health.py setup`, then the commands in `bin/`.
 An agent that doesn't pick up the setup by itself: tell it "read AGENTS.md, then set me up".
 Codex and other sandboxed agents may ask before they write to `data/`. That is expected.
 
@@ -19,13 +20,17 @@ A small chat program that needs only Python. It gives the model three tools: run
 and save your medical notes. It can't run other commands. It asks you first, in the terminal, before it imports a file, changes the reminder schedule or
 sets where notifications go.
 
+The first time, the program asks the setup questions itself, without the model. In our test a small model (qwen3:8b) left out the privacy note and the
+safety question when it ran the setup, so that part doesn't depend on a model.
+
 **Local, with [Ollama](https://ollama.com):**
 ```sh
 ollama pull <model>          # pick one that Ollama lists under "tools"
 OLLAMA_CONTEXT_LENGTH=32768 ollama serve
 bin/chat.py --model <model>
 ```
-The rules and skills are long, so a short context makes the model forget them. Small models make mistakes: check what they log.
+The rules and skills are long, so a short context makes the model forget them. Small models make mistakes: check what they log. They are also slow on
+an ordinary laptop. For reasoning models such as qwen3, `--no-thinking` helps.
 Ollama also lists cloud models; those do not run on your computer. LM Studio, llama.cpp and vLLM work the same way with `--url`, for example `--url http://localhost:1234/v1`.
 
 **A service:**

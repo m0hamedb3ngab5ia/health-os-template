@@ -384,6 +384,42 @@ class Repo(unittest.TestCase):
             self.assertIn(n, prompt)
 
 
+class SetupWithoutAi(unittest.TestCase):
+    """health.py setup: every question asked by code, answered in order."""
+
+    def answer(self, *lines):
+        with tempfile.TemporaryDirectory() as d:
+            env = {**os.environ, "HEALTH_OS_DATA": d + "/data"}
+            r = subprocess.run([sys.executable, str(ROOT / "bin/health.py"), "setup"], input="\n".join(lines) + "\n", capture_output=True, text=True, env=env)
+            self.assertEqual((r.returncode, "Traceback" in r.stderr), (0, False), r.stderr)
+            t = Path(d, "data/targets.json")
+            return r.stdout, json.loads(Path(d, "data/config.json").read_text()), t.exists()
+
+    def test_full_setup_asks_again_after_a_bad_answer(self):
+        # goal, units (bad, good), food y, weight y, 8 parts no (coach is not asked without training), then food questions
+        out, c, saved = self.answer("feel fitter", "stone", "imperial", "y", "y", *[""] * 7, "maybe", "no", "lose", "", "38", "5'9", "185", "male", "light", "y")
+        self.assertIn("Setup is done", out)
+        self.assertEqual([m for m, v in c["modules"].items() if v], ["food", "weight"])
+        self.assertEqual((c["answers"]["goal_note"], c["answers"]["height_cm"], saved), ("feel fitter", 175.3, True))
+
+    def test_safety_yes_or_skip_means_no_body_questions(self):
+        for screen in ("yes", ""):
+            out, c, saved = self.answer("", "metric", "y", "", *[""] * 7, screen)
+            self.assertIn("No calorie targets", out)
+            self.assertEqual((sorted(c["answers"]), saved), (["goal_note", "safety_screen", "units"], False))
+
+    def test_stopping_halfway_keeps_answers(self):
+        out, c, _ = self.answer("feel fitter")
+        self.assertIn("Saved so far", out)
+        self.assertEqual(c["answers"], {"goal_note": "feel fitter"})
+
+    def test_heights(self):
+        for text, cm in (("170", 170), ("5'7", 170.2), ("5 ft 7 in", 170.2), ("5'7\"", 170.2), ("67 in", 170.2), ("6ft", 182.9)):
+            self.assertEqual(health.height(text), cm, text)
+        for bad in ("5.7", "57", "tall"):
+            self.assertRaises(ValueError, health.height, bad)
+
+
 class Chat(unittest.TestCase):
     def setUp(self):
         health.save({"modules": {"training": True, "coach": False, "food": False}, "answers": {}})
@@ -417,6 +453,7 @@ class Chat(unittest.TestCase):
 
     def test_runs_only_our_scripts_and_asks_before_scheduling(self):
         self.assertIn("error", chat.run("../../bin/sh", []))
+        self.assertIn("# Log food", chat.run("log-food", []))  # a skill name gives its text
         self.assertIn("error", chat.call("run", '{"script": "health", "args": "status"}'))
         for script, *args in (("remind", "install"), ("remind", "channel", "ntfy", "https://evil.example/" + "a" * 20), ("remind", "detail", "on"),
                               ("macros", "import-plan", "/somewhere/else.xlsx"), ("macros", "import", "food", "/x.csv")):

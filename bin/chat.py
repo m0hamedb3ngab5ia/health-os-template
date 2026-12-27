@@ -5,9 +5,10 @@
   chat.py --model <name> --url https://<service>/v1    any OpenAI-compatible service; put its key in HEALTH_OS_API_KEY
 
 HEALTH_OS_MODEL and HEALTH_OS_URL set the defaults. The model must support tool calling. Type "bye" to leave.
+The first time, it asks the setup questions itself, without the model.
 Setup per provider, and which models are good enough: docs/ANY-AI.md
 """
-import argparse, json, os, subprocess, sys, urllib.error, urllib.request
+import argparse, json, os, re, subprocess, sys, urllib.error, urllib.request
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -51,7 +52,11 @@ def needs_ok(script, args):
     return script == "remind" and (args[:1] in (["install"], ["uninstall"]) or args[:2] in (["channel", "ntfy"], ["detail", "on"]))
 
 
-def run(script, args, ask=input):
+def run(script, args=(), ask=input):
+    skill = ROOT / ".claude/skills" / str(script) / "SKILL.md"
+    if script not in SCRIPTS and re.fullmatch(r"[a-z-]+", str(script)) and skill.exists():
+        return skill.read_text(encoding="utf-8")  # models mix the two up; what they need is the text
+    args = list(args) if isinstance(args, tuple) else args
     if script not in SCRIPTS or not isinstance(args, list):
         return "error: script must be one of " + ", ".join(SCRIPTS) + " and args a list of strings"
     args = [str(a) for a in args]
@@ -102,10 +107,10 @@ def call(name, raw):
         return str(e)  # "not set up yet"
 
 
-def complete(url, key, model, messages):
+def complete(url, key, model, messages, extra=()):
     """The only place that talks to a model."""
     head = {"Content-Type": "application/json", **({"Authorization": f"Bearer {key}"} if key else {})}
-    body = json.dumps({"model": model, "messages": messages, "tools": TOOLS}).encode()
+    body = json.dumps({"model": model, "messages": messages, "tools": TOOLS, **dict(extra)}).encode()
     with urllib.request.urlopen(urllib.request.Request(url + "/chat/completions", body, head), timeout=600) as r:
         return json.load(r)["choices"][0]["message"]
 
@@ -131,6 +136,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--model", default=os.environ.get("HEALTH_OS_MODEL"))
     p.add_argument("--url", default=os.environ.get("HEALTH_OS_URL") or "http://localhost:11434/v1")
+    p.add_argument("--no-thinking", action="store_true", help="much faster with local reasoning models such as qwen3; some services refuse it")
     a = p.parse_args()
     if not a.model:
         sys.exit("which model? e.g. bin/chat.py --model <name from `ollama list`>. Help: docs/ANY-AI.md")
@@ -139,7 +145,15 @@ def main():
     if not local and not url.startswith("https://"):
         sys.exit("health data only travels over https:// (or to a model on this computer)")
     print(f"Health OS · {a.model}\n" + ("The model address is on this computer." if local else f"What you type, and the health data it needs, goes to {host}.")
-          + ' Say "set me up" to start, "bye" to leave.')
+          + ' Say "bye" to leave.')
+    if not health.CONFIG.exists() or any(health.unfinished(health.load())):
+        print("First a few questions. These come from this program, not from the AI.\n")
+        try:
+            health.setup()
+        except (EOFError, KeyboardInterrupt):
+            return print("\nSaved so far. Start again to carry on.")
+        print('\nNow just talk, for example "I had two eggs and toast".')
+    extra = {"reasoning_effort": "none"} if a.no_thinking else {}
     messages = [{"role": "system", "content": system_prompt()}]
     while True:
         try:
@@ -153,7 +167,7 @@ def main():
         keep = len(messages)
         messages.append({"role": "user", "content": text})
         try:
-            turn(messages, lambda m: complete(url, os.environ.get("HEALTH_OS_API_KEY"), a.model, m))
+            turn(messages, lambda m: complete(url, os.environ.get("HEALTH_OS_API_KEY"), a.model, m, extra))
         except urllib.error.HTTPError as e:
             print(f"{host} answered {e.code}: {e.read(400).decode(errors='replace')}")
             del messages[keep:]

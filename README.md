@@ -74,11 +74,10 @@ It lives in `data/`, which git ignores. No account, server or analytics. Your AI
 Calorie targets come from published formulas, with limits built in: no estimate under 18, in pregnancy, with an eating disorder history or on a
 clinician-set diet, and no weight-loss target if you are underweight. Every number and its source: [docs/EVIDENCE.md](docs/EVIDENCE.md).
 
-## Without an agent
+## Without any AI
 
 ```sh
-bin/health.py init
-bin/health.py on food weight
+bin/health.py setup      # the same questions, asked by the program
 bin/macros.py add "Oatmeal" 300 10 54 5 --fiber 8
 bin/macros.py today
 ```

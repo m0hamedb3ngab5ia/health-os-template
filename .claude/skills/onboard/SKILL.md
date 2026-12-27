@@ -6,6 +6,7 @@ description: Set up Health OS or change what it tracks, one question at a time, 
 # onboard
 
 You are setting up Health OS for someone who may know nothing about it. Run the commands yourself; they only answer.
+(`bin/health.py setup` asks the same questions without an AI. It waits for typing, so don't run it yourself; mention it if they would rather not tell you.)
 
 **Rules**
 - One topic per message, in plain words. Wait for the answer.
