@@ -3,13 +3,13 @@
 
   remind.py run [--dry]                send what is due now (--dry prints it)
   remind.py channel desktop            notifications on this computer (default)
-  remind.py channel ntfy <url>         phone push through ntfy; read docs/PRIVACY.md first
+  remind.py channel ntfy [url]         phone push through ntfy (no url: makes a private random topic); read docs/PRIVACY.md first
   remind.py detail <on|off>            off (default): a phone push says only that a check-in is waiting, no health details
   remind.py add "<title>" "<text>" <morning|midday|evening> [Mon,Wed,Fri] [every-weeks N]
   remind.py list | remove <number>
   remind.py install [9 14 20] | uninstall     schedule it (macOS launchd; prints a cron line elsewhere)
 """
-import datetime as dt, json, os, platform, plistlib, shlex, subprocess, sys, urllib.request
+import datetime as dt, json, os, platform, plistlib, secrets, shlex, subprocess, sys, urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -135,10 +135,12 @@ def main(argv):
         return 0
     if cmd == "channel" and args == ["desktop"]:
         c["channel"] = "desktop"
-    elif cmd == "channel" and len(args) == 2 and args[0] == "ntfy":
+    elif cmd == "channel" and args[:1] == ["ntfy"] and len(args) < 3:
+        args = args if len(args) == 2 else ["ntfy", "https://ntfy.sh/" + secrets.token_urlsafe(24)]
         if not args[1].startswith("https://") or args[1].count("/") < 3 or len(args[1].rsplit("/", 1)[1]) < 16:
             sys.exit("use https://<server>/<topic> with a random topic of 16+ characters: anyone who knows the topic can read it")
         c.update(channel="ntfy", url=args[1])
+        print("subscribe to this in the ntfy app, and keep it to yourself: " + args[1])
     elif cmd == "detail" and args in (["on"], ["off"]):
         c["detail"] = args == ["on"]
     elif cmd == "add" and len(args) >= 3 and args[2] in SLOTS:

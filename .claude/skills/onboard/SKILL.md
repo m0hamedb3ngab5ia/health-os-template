@@ -75,8 +75,8 @@ Then `bin/health.py on <chosen...>` and `bin/health.py off <the rest...>`, so no
 ## 5. Reminders, only if on
 Ask: this computer or phone?
 - Computer: `bin/remind.py channel desktop`.
-- Phone: explain that messages pass through ntfy, and that anyone who knows the topic name can read them. On a yes, make a topic with
-  `python3 -c "import secrets; print('https://ntfy.sh/' + secrets.token_urlsafe(24))"`, then `bin/remind.py channel ntfy <url>`. They install the
+- Phone: explain that messages pass through ntfy, and that anyone who knows the topic name can read them. On a yes, run
+  `bin/remind.py channel ntfy`: it makes a private random topic and prints it. Never make one up yourself. They install the
   ntfy app and subscribe to that topic. Pushes say only "a check-in is waiting"; `detail on` adds the numbers, only if they ask.
 
 Own reminders: `bin/remind.py add "<title>" "<text>" <morning|midday|evening> [Mon,Thu] [every-weeks 2]`. Not for medicine doses: use a proper alarm.
