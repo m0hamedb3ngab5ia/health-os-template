@@ -1,22 +1,46 @@
+> ⭐ **If Health OS helps you, please leave a star.** It helps other people find it.
+
 # Health OS
 
-A personal health system you talk to. Tell your AI agent what you ate, what you lifted or what your blood test says; it logs it, keeps the totals
-and answers from your own numbers. Everything is a plain file on your computer, and **every part is opt-in**.
+**Turn the AI you already use into a health coach that remembers your numbers.**
 
-It runs on [Claude Code](https://code.claude.com/docs) or any coding agent that reads `AGENTS.md`. The scripts need Python 3.9+ and nothing else,
-on macOS or Linux.
+Your meals are in one app, your lifts in another, your blood tests in a PDF you opened once. Health OS puts them in one place and lets you just
+talk to it:
+
+> **You:** two eggs, toast and a coffee with milk
+> **Health OS:** Logged: 355 kcal, 17 g protein. 1,275 kcal and 107 g protein left today.
+>
+> **You:** slept 5 hours, legs are sore. what should I do today?
+> **Health OS:** Upper body, kept short: two lifts, 20 minutes. Legs can wait for tomorrow.
+>
+> **You:** here's my blood test
+> **Health OS:** One result is out of range: glucose 104 (70-99). Here are two questions to ask your doctor.
+
+**What it can do, and you pick which parts:**
+
+🍳 calories and macros from a sentence or a photo · 🎯 targets built around your goal · ⚖️ weight trend · 🏋️ workouts, cardio and your plan ·
+🧭 "what should I do today?" coaching · 🩸 blood tests over time · 💊 supplements and a daily checklist · 💉 treatment dates next to your labs ·
+📏 waist and progress photos · 🩺 allergies, conditions and injuries taken into account · 🔔 reminders
+
+**Why not another app?** No account, no subscription of its own, no ads. Your records are plain files on your computer that you can open, move or
+delete. Nothing is on until you say yes.
+
+**Works with** Claude Code, Codex, Gemini CLI, Cursor, Copilot, local models, or any chatbot you can paste into. [Pick yours](docs/ANY-AI.md).
 
 > Not a medical device and not medical advice. Lab results out of range, symptoms and anything about medicine belong with your clinician.
 
 ## Get started
 
+**Just want to try it?** Paste [this prompt](docs/CHATBOT.md) into ChatGPT, Claude, Gemini or any chatbot. Nothing to install, works on a phone.
+
+**The full version** keeps your files and history for you. You need Python 3.9+, macOS or Linux, and an AI agent:
+
 ```sh
 git clone https://github.com/m0hamedb3ngab5ia/health-os-template.git health-os && cd health-os
-claude
+claude        # or: codex, gemini, your editor's agent, or bin/chat.py --model <any model>
 ```
 
-Then say **"set me up"**. Setup asks one thing at a time, says why it asks, and lets you skip any question. It takes about 10 minutes, and you
-can stop and come back.
+Then say **"set me up"**. It takes about 10 minutes, asks one thing at a time, says why it asks, and lets you skip any question or stop and come back.
 
 1. **Privacy:** what stays on your computer and what your AI provider sees.
 2. **Goal and units:** in your own words.
@@ -43,7 +67,8 @@ Change your mind any time: "turn off food", "turn on labs", or `bin/health.py of
 
 ## Your data
 
-It lives in `data/`, which git ignores. No account, server or analytics. Your AI provider does process what you tell it: read
+It lives in `data/`, which git ignores. No account, server or analytics. Your AI provider does process what you tell it, unless you run a
+[local model](docs/ANY-AI.md): read
 [docs/PRIVACY.md](docs/PRIVACY.md) before sharing lab results. It also covers backup and deleting.
 
 Calorie targets come from published formulas, with limits built in: no estimate under 18, in pregnancy, with an eating disorder history or on a

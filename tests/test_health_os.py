@@ -5,7 +5,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 os.environ["HEALTH_OS_DATA"] = tempfile.mkdtemp()  # before importing: nothing here may reach the real data/
 sys.path.insert(0, str(ROOT / "bin"))
-import coach, health, labs, macros, remind  # noqa: E402
+import chat, coach, health, labs, macros, remind  # noqa: E402
 
 ADULT = {"safety_screen": "no", "age": 40, "height_cm": 170, "formula_sex": "average", "activity": "light", "goal": "maintain"}
 
@@ -361,13 +361,60 @@ class Repo(unittest.TestCase):
             self.skipTest("not a git checkout")
         self.assertEqual([f for f in files if f.split("/")[0] in ("data", "exports") or f.endswith((".pdf", ".xlsx", ".jpg", ".png"))], [])
         for f in files:
+            if (ROOT / f).is_dir():  # .agents/skills is a link to .claude/skills
+                continue
             text = (ROOT / f).read_text(encoding="utf-8")
             self.assertIsNone(re.search(r"/Users/\w|/home/\w|[\w.+-]+@[\w-]+\.(com|org|net)\b", text), f)
 
     def test_docs_match_modules(self):
-        for doc in ("README.md", ".claude/skills/onboard/SKILL.md"):
+        for doc in ("README.md", ".claude/skills/onboard/SKILL.md"):  # and the chatbot prompt, below
             text = (ROOT / doc).read_text(encoding="utf-8")
             self.assertEqual([m for m in health.MODULES if f"`{m}`" not in text], [], doc)
+
+    def test_every_ai_gets_the_same_rules(self):
+        for f in ("CLAUDE.md", "GEMINI.md"):
+            self.assertEqual((ROOT / f).read_text().strip(), "@AGENTS.md")
+        self.assertTrue((ROOT / ".agents/skills/onboard/SKILL.md").exists())
+        prompt = (ROOT / "docs/CHATBOT.md").read_text(encoding="utf-8").split("````")[1]
+        self.assertEqual([m for m in health.MODULES if m not in prompt], [])
+        for n in ("under 18", "eating disorder", "1200", "1500", "emergency", "0.005 x 7700", "1.375", "-161"):
+            self.assertIn(n, prompt)
+
+
+class Chat(unittest.TestCase):
+    def setUp(self):
+        health.save({"modules": {"training": True, "coach": False, "food": False}, "answers": {}})
+        for f in ("workouts.csv", "log.csv", "profile.md"):
+            (health.DATA / f).write_text("x\n")
+
+    def test_model_uses_tools_then_answers(self):
+        replies = [{"content": None, "tool_calls": [{"id": "1", "function": {"name": "run", "arguments": json.dumps({"script": "health", "args": ["status"]})}}]},
+                   {"content": "all set"}]
+        msgs, shown = [{"role": "user", "content": "hi"}], []
+        chat.turn(msgs, lambda m: replies.pop(0), shown.append)
+        self.assertEqual([m["role"] for m in msgs], ["user", "assistant", "tool", "assistant"])
+        self.assertIn("training", msgs[2]["content"])
+        self.assertIn("all set", shown[-1])
+
+    def test_looping_model_is_stopped(self):
+        loop = {"content": "", "tool_calls": [{"id": "1", "function": {"name": "nope", "arguments": "{"}}]}
+        shown = []
+        chat.turn([], lambda m: loop, shown.append)
+        self.assertIn("too many", shown[-1])
+
+    def test_reads_only_what_it_may(self):
+        self.assertIn("Coach", chat.read(".claude/skills/coach/SKILL.md"))
+        self.assertEqual(chat.read("data/workouts.csv"), "x\n")
+        self.assertIn("is off", chat.read("data/log.csv"))
+        self.assertIn("is off", chat.read(str(health.DATA / "profile.md")))
+        for bad in ("/etc/hosts", "../../etc/hosts", "data/../../etc/hosts", ".git/config", "~/.ssh/id_rsa", "data/other.txt"):
+            self.assertIn("error", chat.read(bad), bad)
+
+    def test_runs_only_our_scripts_and_asks_before_scheduling(self):
+        self.assertIn("error", chat.run("../../bin/sh", []))
+        self.assertIn("error", chat.call("run", '{"script": "health", "args": "status"}'))
+        self.assertEqual(chat.run("remind", ["install"], ask=lambda q: ""), "the user said no")
+        self.assertIn("nothing was saved", chat.save_profile("x"))
 
 
 if __name__ == "__main__":

@@ -5,7 +5,7 @@ Everything Health OS saves is a plain file in `data/`. Git ignores that folder. 
 turn those on. There is no account, server or analytics.
 
 ## What does not stay on your computer
-- **Your AI agent.** What you type, photos you send and files it reads (including lab results) go to its provider. For Claude Code, retention and
+- **Your AI agent**, unless its model runs on your own computer ([ANY-AI.md](ANY-AI.md)). What you type, photos you send and files it reads (including lab results) go to its provider. For Claude Code, retention and
   whether chats may train future models depend on your plan and settings: https://code.claude.com/docs/en/data-usage. Check that before sharing
   lab results. The app also keeps a local copy of your chats.
 - **Food lookups.** The agent may search for a food or barcode. It is told never to include anything about you.
