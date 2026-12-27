@@ -192,6 +192,9 @@ def report_food(day):
     print("  extras   " + " · ".join(f"{m} {t[m]:,.0f}" + (f" / {tgt[m]:,}" if m in tgt else "") + f" {u}" for m, u in EXTRA.items()))
 
 
+NUMERIC = NUTR + ["weight", "minutes", "sets", "load"]
+
+
 def read_import(path, cols, need):
     """Rows of a CSV that uses our column names. Bad input stops the import before anything is written."""
     with open(path, newline="", encoding="utf-8-sig") as f:
@@ -206,11 +209,24 @@ def read_import(path, cols, need):
             if "date" in need:
                 r["date"] = dt.date.fromisoformat(r["date"]).isoformat()
             for c in cols if "date" in need else ():  # a plan may say "3-4" sets; a log may not
-                if c in NUTR + ["weight", "minutes", "sets", "load"] and (r[c] or c in need):  # optional ones may be blank
+                if c in NUMERIC and (r[c] or c in need):  # optional ones may be blank
                     r[c] = f"{amount(r[c].replace(',', '')):.10g}"
         except ValueError:
             sys.exit(f"{path} line {i}: bad date (use YYYY-MM-DD) or number. Nothing imported")
     return out
+
+
+def same(row, cols):
+    """What makes two rows equal: 100.0 is 100, and a row without a source counts as an import."""
+    out = {c: (row.get(c) or "").strip() for c in cols}
+    for c in cols:
+        if c in NUMERIC and out[c]:
+            try:
+                out[c] = f"{float(out[c].replace(',', '')):.10g}"
+            except ValueError:
+                pass  # hand-edited text stays text
+    out["source"] = out["source"] or "import"
+    return tuple(out[c] for c in cols)
 
 
 def import_csv(kind, path):
@@ -224,10 +240,10 @@ def import_csv(kind, path):
     else:  # identical rows inside one file are real (two eggs, set 1 and set 2); a repeated import adds none
         left, add = {}, []
         for r in old:
-            k = tuple(r[c] for c in cols)
+            k = same(r, cols)
             left[k] = left.get(k, 0) + 1
         for r in new:
-            k = tuple(r[c] for c in cols)
+            k = same(r, cols)
             if left.get(k):
                 left[k] -= 1
             else:

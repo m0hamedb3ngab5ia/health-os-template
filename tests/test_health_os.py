@@ -216,6 +216,22 @@ class Tracking(Cli):
         self.assertIn("nothing to undo", self.run_cli("macros", "undo", ok=False))
         self.assertEqual(len(self.rows("log.csv")), 1)
 
+    def test_importing_your_own_files_back_adds_nothing(self):
+        self.on("food", "training")
+        for _ in range(2):  # two eggs are real
+            self.run_cli("macros", "add", "Egg", "70", "6.5", "0", "5", "--date", "2024-01-01", "--qty", " 1 large ")
+        self.run_cli("macros", "exercise", "Run", "30", "--date", "2024-01-01")
+        self.run_cli("macros", "lift", "Squat", "3", "5", "100", "--date", "2024-01-01")
+        with (self.data / "log.csv").open("a") as f:
+            f.write("2024-01-02,,,By hand,,\"1,200\",,,,,,,,\n")  # no source, thousands comma
+        for kind, name, n in (("food", "log.csv", 3), ("exercise", "exercise.csv", 1), ("workouts", "workouts.csv", 1)):
+            copy = Path(self.tmp.name) / name
+            copy.write_text((self.data / name).read_text())
+            self.assertIn(f"0 added, {n} already there", self.run_cli("macros", "import", kind, str(copy)))
+            self.assertEqual(len(self.rows(name)), n)
+        copy.write_text("date,exercise,sets,reps,load\n2024-01-01,Squat,3,5,105\n")
+        self.assertIn("1 added", self.run_cli("macros", "import", "workouts", str(copy)))
+
     def test_import_twice_adds_once_and_keeps_real_repeats(self):
         self.on("food", "weight")
         f = Path(self.tmp.name) / "x.csv"
