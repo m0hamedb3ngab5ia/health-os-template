@@ -17,7 +17,7 @@ Each command works only when its module is on (bin/health.py status).
   macros.py import <food|weight|exercise|workouts> <file.csv>   history from another app (columns: docs/DATA.md); safe to repeat
   macros.py import-plan <plan.xlsx|plan.csv>...         copy a training plan's exercises into data/plan.csv
 """
-import argparse, csv, datetime as dt, json, re, sys, zipfile
+import argparse, csv, datetime as dt, io, json, re, sys, zipfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -92,24 +92,44 @@ def rewrite(path, cols, data, sort=True):
     tmp.replace(path)
 
 
+def is_number(v):
+    try:
+        return abs(float(v.replace(",", ""))) < float("inf")  # also rejects nan
+    except ValueError:
+        return False
+
+
 def save_food(food):
-    """Add or replace one saved food. People edit foods.csv by hand: their own columns and odd rows must survive."""
-    table = []
-    if FOODS.exists():
-        with FOODS.open(newline="", encoding="utf-8-sig") as f:
-            table = list(csv.reader(f))
-    head = [h.strip().lower() if h.strip().lower() in FOOD_COLS else h for h in (table[0] if table else [])]
+    """Add or replace one saved food; returns why not when foods.csv cannot be read safely (it is then left alone).
+    People edit it by hand: own columns, odd rows and line endings must survive."""
+    try:
+        text = FOODS.read_bytes().decode() if FOODS.exists() else ""
+        mark = "\ufeff" if text.startswith("\ufeff") else ""  # Excel's, before the first column name; it needs it back
+        text = text[len(mark):]
+        table = list(csv.reader(io.StringIO(text, newline=""), strict=True))
+    except (UnicodeDecodeError, csv.Error) as e:
+        return f"cannot read it ({e})"
+    head = [h.strip().lower() if h.strip().lower() in FOOD_COLS else h for h in (table[0] if table else FOOD_COLS)]
+    if "name" not in head:
+        return "its first line has no name column"
+    at, width = head.index("name"), len(head)
     head += [c for c in FOOD_COLS if c not in head]
-    keep, old = [], {}
+    keep, new = [], []
     for r in table[1:]:
-        d = dict(zip(head, r))
-        if d.get("name", "").lower() == food["name"].lower():
-            old = d
+        if len(r) > at and r[at].strip().lower() == food["name"].strip().lower():
+            if any(r[width:]) or any(h in NUTR and v.strip() and not is_number(v) for h, v in zip(head, r)):
+                return f"the {r[at]} row does not fit the header (a comma without quotes?)"
+            new = r[:width]
         else:
             keep.append(r)
+    new += [""] * (len(head) - len(new))
+    for i, h in enumerate(head):
+        if h in food:
+            new[i] = food[h]
+    out = io.StringIO(newline="")
+    csv.writer(out, lineterminator="\n" if text.count("\n") > 2 * text.count("\r\n") else "\r\n").writerows([head, *keep, new])
     tmp = FOODS.with_name(FOODS.name + ".tmp")
-    with tmp.open("w", newline="", encoding="utf-8") as f:
-        csv.writer(f).writerows([head, *keep, [{**old, **food}.get(h, "") for h in head]])
+    tmp.write_bytes((mark + out.getvalue()).encode())
     tmp.replace(FOODS)
 
 
@@ -462,9 +482,12 @@ def main(argv=None):
             name, qty = args.food, args.qty
         append(LOG, LOG_COLS, {"date": day, "time": now.strftime("%H:%M"), "meal": args.meal or guess_meal(now),
                                "food": name, "qty": qty, **vals, "source": "log"})
+        problem = None
         if args.cmd == "add" and args.save:  # after the log line: a problem here must not lose the meal
-            save_food({"name": name, "qty": qty, **vals})
+            problem = save_food({"name": name, "qty": qty, **vals})
         report(day)
+        if problem:
+            print(f"meal logged, but NOT saved to {FOODS.name}: {problem}. The file is unchanged; fix it before the next --save (do not log this meal again)")
     elif args.cmd == "weight":
         rewrite(WEIGHT, WEIGHT_COLS, [r for r in rows(WEIGHT) if r["date"] != day] + [{"date": day, "weight": f"{args.n:g}", "source": "log"}])
         prev = latest_weight((dt.date.fromisoformat(day) - dt.timedelta(days=7)).isoformat())

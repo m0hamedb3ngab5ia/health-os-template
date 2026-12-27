@@ -210,6 +210,26 @@ class Tracking(Cli):
         self.assertEqual([r["kcal"] for r in self.rows("log.csv")][:3], ["80.0", "81.0", "82.0"])
         self.assertEqual([r["kcal"] for r in self.rows("log.csv")][3], "200.0")
 
+    def test_saving_a_food_leaves_a_file_it_cannot_read_safely_alone(self):
+        self.on("food")
+        foods, head = self.data / "foods.csv", "name,qty,kcal,protein,carbs,fat,fiber,sodium,added_sugar,potassium"
+        broken = [f'{head}\nEgg,"large,70,6,0,5\nToast,,90,3,15,1\n',  # a quote never closed swallows the rows after it
+                  f"{head}\nEgg, white,1 cup,200,4,45,0,1,0,0,0\n",  # a comma without quotes: which food is this?
+                  f"{head}\nEgg, white,1 cup,200,4,45,0\n",
+                  "\nname,kcal\nRice,200\n", "Rice,200\n",  # no header on the first line
+                  f"{head}\nCaf\u00e9,,70,6,0,5,,,,\n".encode("latin-1")]
+        for n, text in enumerate(broken, 1):
+            text = text if isinstance(text, bytes) else text.encode()
+            foods.write_bytes(text)
+            self.assertIn("NOT saved", self.run_cli("macros", "add", "Egg", "80", "6", "0", "5", "--save"))
+            self.assertEqual(foods.read_bytes(), text)
+            self.assertEqual(len(self.rows("log.csv")), n)
+        for mark, end in (("", "\n"), ("\ufeff", "\r\n")):  # other lines, line endings and Excel's mark stay
+            foods.write_bytes(f"{mark}{head},note,note{end}Rice,,200,4,45,0,,,,,a,b{end}".encode())
+            before = foods.read_bytes()
+            self.run_cli("macros", "add", "Egg", "80", "6", "0", "5", "--save")
+            self.assertEqual(foods.read_bytes(), before + f"Egg,,80.0,6.0,0.0,5.0,,,,,,{end}".encode())
+
     def test_undo_without_a_source_column_removes_nothing(self):
         self.on("food")
         (self.data / "log.csv").write_text("date,time,meal,food,kcal\n2024-01-01,08:00,breakfast,Mine,100\n")
