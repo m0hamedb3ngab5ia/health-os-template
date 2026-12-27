@@ -16,6 +16,7 @@ Needs `food`, `weight` or `progress` on. A command for a module that is off refu
    - Photo without a label: estimate the portion in grams and say it is an estimate.
 3. `bin/macros.py add "<food>" <kcal> <protein> <carbs> <fat> --fiber <g> --sodium <mg> --added_sugar <g> --potassium <mg> --qty "<amount>"`.
    Added sugar means sugar, honey, syrup and sweet sauces; fruit and milk are 0. `--save` for things they eat often. `--date YYYY-MM-DD` for past days.
+   `--meal breakfast|lunch|dinner|snack` when they name the meal or it was eaten earlier; otherwise the clock decides.
 4. Reply with numbers from the script's output:
    ```
    **<date line from the output>** · logged <items>

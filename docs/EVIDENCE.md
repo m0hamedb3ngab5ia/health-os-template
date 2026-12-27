@@ -22,7 +22,7 @@ Order of importance: medical safety > sleep > total calories and protein > food 
 | Surplus when gaining | +10% | W | [Iraki 2019](https://pmc.ncbi.nlm.nih.gov/articles/PMC6680710) suggests 10-20% for bodybuilders |
 | Protein, not lifting | 1.2 g/kg | M | low end of 1.2-1.6 in the [2025-2030 US guidelines](https://www.aafp.org/pubs/afp/issues/2026/0700/practice-guidelines-dietary-guidelines.html) |
 | Protein, lifting | 1.6 g/kg | S | [49 trials, 2018](https://pmc.ncbi.nlm.nih.gov/articles/PMC5867436/) |
-| Protein, lifting and losing | 2.0 g/kg | M | middle of 1.6-2.4, [Hector & Phillips 2018](https://pubmed.ncbi.nlm.nih.gov/29182451/) |
+| Protein, lifting and losing | 1.6 g/kg | M | low end of 1.6-2.4; the higher end is for lean people who lift hard, [Hector & Phillips 2018](https://pubmed.ncbi.nlm.nih.gov/29182451/) |
 | Weight used for protein | capped at BMI 30 | G | |
 | Fat | 30% of calories; carbs get the rest | G | a common split; adjust to taste |
 | Fiber | 14 g per 1,000 kcal | M | US Dietary Reference Intakes; not re-checked for this page |

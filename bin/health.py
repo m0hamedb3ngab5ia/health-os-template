@@ -237,7 +237,9 @@ def estimate(a, kg, trains):
             notes.append(f"held at {kcal:.0f} kcal, so loss will be slower than {rate}%/week; going lower needs a clinician")
     elif a["goal"] == "gain":
         kcal *= 1.1
-    per_kg = (2.0 if a["goal"] == "lose" else 1.6) if trains else 1.2
+    per_kg = 1.6 if trains else 1.2
+    if trains and a["goal"] == "lose":
+        notes.append("protein is the low end of 1.6-2.4 g/kg; lean people who lift hard while losing may want more")
     protein = per_kg * min(kg, 30 * m ** 2)  # weight capped at BMI 30: protein need doesn't grow with all extra fat
     fat = kcal * 0.30 / 9
     t = {"kcal": round(kcal, -1), "protein": protein, "carbs": max(0, (kcal - protein * 4 - fat * 9) / 4), "fat": fat,
@@ -313,7 +315,7 @@ def doctor():
     line("WARN" if todo else "ok", "setup: " + ("not asked yet: " + ", ".join(todo) if todo else "complete"))
     if c["modules"]["labs"] and not shutil.which("pdftotext"):
         line("WARN", "pdftotext missing: LabCorp PDF import won't work (brew install poppler / apt install poppler-utils); adding results by hand does")
-    if c["modules"]["food"] and not TARGETS.exists():
+    if c["modules"]["food"] and not TARGETS.exists() and c["answers"].get("safety_screen") == "no":
         line("WARN", "no targets set; logging works, there is just nothing to compare with")
     return 1 if bad else 0
 

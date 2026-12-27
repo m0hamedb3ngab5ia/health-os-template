@@ -91,6 +91,7 @@ class OptIn(Cli):
         self.assertEqual(json.loads((self.data / "config.json").read_text())["answers"], {"safety_screen": "yes"})
         self.assertIn("no calorie estimate", self.run_cli("health", "targets", ok=False))
         self.assertFalse((self.data / "targets.json").exists())
+        self.assertNotIn("no targets", self.run_cli("health", "doctor"))
         self.run_cli("health", "target", "kcal", "2300")  # numbers from a clinician still work
 
     def test_units_cannot_silently_relabel_data(self):
@@ -134,6 +135,11 @@ class Targets(unittest.TestCase):
         self.assertEqual(t["kcal"], round((800 + 1062.5 - 200 + 5) * 1.375, -1))
         self.assertEqual(t["protein"], 96)
         self.assertAlmostEqual(t["protein"] * 4 + t["carbs"] * 4 + t["fat"] * 9, t["kcal"], delta=10)
+
+    def test_protein_when_training_and_losing(self):
+        t, notes = health.estimate({**ADULT, "goal": "lose", "rate_pct": 0.5}, 80, True)
+        self.assertEqual(t["protein"], 128)
+        self.assertTrue(any("1.6-2.4" in n for n in notes))
 
     def test_losing_has_a_floor(self):
         a = {**ADULT, "goal": "lose", "rate_pct": 1, "formula_sex": "female", "activity": "sedentary", "height_cm": 155, "age": 60}
